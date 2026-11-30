@@ -1,0 +1,7 @@
+node_modules
+dist
+src_backup_*
+src/data/marketSnapshot.backup.json
+.env
+.env.local
+.DS_Store
