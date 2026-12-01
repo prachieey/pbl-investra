@@ -30,8 +30,8 @@ import Card from '../components/ui/Card.jsx';
 import DemoBadge from '../components/ui/DemoBadge.jsx';
 import StatTile from '../components/ui/StatTile.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
-import { getFinfluencerById, SCORE_WEIGHTS } from '../lib/credibility.js';
-import { formatINR, formatPercent, formatFollowers } from '../lib/format.js';
+import { getFinfluencerById, SCORE_WEIGHTS } from '../utils/credibility.js';
+import { formatINR, formatPercent, formatFollowers } from '../utils/format.js';
 
 export function FinfluencerDetail() {
   const { id } = useParams();

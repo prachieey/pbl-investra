@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
-import { EXPERIENCE_LEVELS } from '../../lib/userConstants.js';
+import { EXPERIENCE_LEVELS } from '../../utils/userConstants.js';
 
 /**
  * Custom keyboard-accessible Experience Level dropdown matching the dark glass theme.

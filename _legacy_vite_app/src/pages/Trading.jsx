@@ -1,3 +1,15 @@
+/**
+ * Paper Trading & Portfolio Page (`src/pages/Trading.jsx`) — Route: `/trading` (also `/portfolio`)
+ *
+ * Purpose:
+ *   Risk-free virtual trading terminal (protected route — requires login or Demo Mode):
+ *   - Starting capital of ₹10,00,000 virtual cash
+ *   - Buy/Sell order ticket backed by `usePortfolio()` -> `stores/portfolioStore.js`
+ *     (calls `POST /api/portfolio/buy` & `/sell` in MongoDB for signed-in users, or updates localStorage in Demo Mode)
+ *   - Holdings table with weighted-average cost & unrealized P&L, equity curve chart,
+ *     transaction ledger, portfolio reset, and embedded Trade Journal (`TradeJournalSection`)
+ */
+
 import React, { useState, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
@@ -24,9 +36,9 @@ import { STOCKS, isUsingMarketSnapshot } from '../data/stocks.js';
 import { usePortfolio } from '../hooks/usePortfolio.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useMarketData } from '../hooks/useMarketData.js';
-import { getUserInitials } from '../lib/userConstants.js';
-import { hasSeenV2ResetNotice, dismissV2ResetNotice } from '../lib/portfolioStore.js';
-import { formatINR, formatPercent } from '../lib/format.js';
+import { getUserInitials } from '../utils/userConstants.js';
+import { hasSeenV2ResetNotice, dismissV2ResetNotice } from '../stores/portfolioStore.js';
+import { formatINR, formatPercent } from '../utils/format.js';
 
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';

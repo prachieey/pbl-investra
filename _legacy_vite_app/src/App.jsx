@@ -1,3 +1,14 @@
+/**
+ * Main Application Router (`src/App.jsx`)
+ *
+ * Purpose:
+ *   Defines all client-side routes using React Router v7:
+ *   - Standalone auth pages (`/login`, `/signup`, `/register`, `/verify-email`)
+ *   - Public market intelligence pages inside `AppShell` (`/`, `/discover`, `/discover/:symbol`, `/compare`, `/insights`, `/finfluencers`)
+ *   - Protected user pages wrapped in `<ProtectedRoute>` (`/trading`, `/portfolio`, `/watchlist`, `/profile`)
+ *   Wraps the whole app in `<AuthProvider>` (session state) and `<ErrorBoundary>` (crash fallback).
+ */
+
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 

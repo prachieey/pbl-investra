@@ -5,7 +5,7 @@ import {
   SPECIALTIES,
   SEBI_STATUSES,
   validateProfile,
-} from '../../lib/profileStore.js';
+} from '../../stores/profileStore.js';
 import { DataTag } from '../ui/DataTag.jsx';
 
 const TODAY_STR = new Date().toISOString().split('T')[0];

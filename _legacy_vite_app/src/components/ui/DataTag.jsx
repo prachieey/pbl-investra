@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatIST } from '../../lib/format.js';
+import { formatIST } from '../../utils/format.js';
 import { STOCKS, marketDataMeta } from '../../data/stocks.js';
 import { useMarketData } from '../../hooks/useMarketData.js';
 

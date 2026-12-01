@@ -3,7 +3,7 @@
  * Handles watchlist state mutations and syncing across Demo Mode and authenticated workspaces.
  */
 
-import { apiRequest } from './apiClient.js';
+import { apiRequest } from '../services/apiClient.js';
 import {
   getActiveWatchlist,
   getWorkspaceMode,

@@ -9,7 +9,7 @@
  * - Auto-evaluates outcomes against real daily closes in market snapshot.
  */
 
-import { evaluateCall, validateCallPrices } from './callEvaluator.js';
+import { evaluateCall, validateCallPrices } from '../utils/callEvaluator.js';
 import { getProfiles, addProfile, isValidHttpUrl } from './profileStore.js';
 import { STOCKS } from '../data/stocks.js';
 import {

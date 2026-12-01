@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { X, AlertTriangle } from 'lucide-react';
 import { STOCKS } from '../../data/stocks.js';
-import { validateCallPrices } from '../../lib/callEvaluator.js';
-import { getProfiles, getProfileDisplayName, isValidHttpUrl } from '../../lib/profileStore.js';
+import { validateCallPrices } from '../../utils/callEvaluator.js';
+import { getProfiles, getProfileDisplayName, isValidHttpUrl } from '../../stores/profileStore.js';
 import { DataTag } from '../ui/DataTag.jsx';
 
 function CallForm({

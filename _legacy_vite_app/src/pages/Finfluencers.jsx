@@ -1,3 +1,14 @@
+/**
+ * Finfluencers Hub Page (`src/pages/Finfluencers.jsx`) — Route: `/finfluencers`
+ *
+ * Purpose:
+ *   Tabbed accountability & claim-verification workspace with 4 tabs (`?tab=...`):
+ *   1. Profiles (`ProfilesTab`): User-entered creator directory (starts empty; no scraped data)
+ *   2. Call Tracker (`CallTrackerTab`): Logs creator calls & backtests them against real NSE closes (`utils/callEvaluator.js`)
+ *   3. Claim Analyzer (`ClaimAnalyzerTab`): Calls `POST /api/claims/analyze` to flag hype & missing disclosures
+ *   4. Methodology Demo (`MethodologyTab`): Fictional sample profiles showing the heuristic credibility formula (`utils/credibility.js`)
+ */
+
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Users, Calendar, Award, ShieldAlert } from 'lucide-react';
@@ -9,8 +20,8 @@ import { MethodologyTab } from '../components/finfluencers/MethodologyTab.jsx';
 import { ClaimAnalyzerTab } from '../components/finfluencers/ClaimAnalyzerTab.jsx';
 import { ProfileModal } from '../components/finfluencers/ProfileModal.jsx';
 import { CallModal } from '../components/finfluencers/CallModal.jsx';
-import { addProfile, updateProfile } from '../lib/profileStore.js';
-import { addCall, updateCall } from '../lib/callStore.js';
+import { addProfile, updateProfile } from '../stores/profileStore.js';
+import { addCall, updateCall } from '../stores/callStore.js';
 import { useAuth } from '../hooks/useAuth.js';
 
 export function Finfluencers() {

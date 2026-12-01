@@ -23,11 +23,11 @@ import {
   exportCallsJSON,
   importCallsJSON,
   getAllEvaluatedCalls,
-} from '../../lib/callStore.js';
-import { getProfiles, getProfileDisplayName } from '../../lib/profileStore.js';
-import { calculateCallStats } from '../../lib/callEvaluator.js';
+} from '../../stores/callStore.js';
+import { getProfiles, getProfileDisplayName } from '../../stores/profileStore.js';
+import { calculateCallStats } from '../../utils/callEvaluator.js';
 import { STOCKS, marketDataMeta } from '../../data/stocks.js';
-import { formatINR, formatPercent } from '../../lib/format.js';
+import { formatINR, formatPercent } from '../../utils/format.js';
 import { useAuth } from '../../hooks/useAuth.js';
 
 export function CallTrackerTab({ onOpenAddModal, onOpenEditModal }) {

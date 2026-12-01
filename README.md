@@ -40,10 +40,12 @@ npm run dev:client
 ### 3. Automated Self-Check Suites
 
 ```bash
-node _legacy_vite_app/src/lib/callEvaluator.selfcheck.js   # 13/13 passing cases
-node _legacy_vite_app/src/lib/sentiment.selfcheck.js       # 15/15 passing cases
-node _legacy_vite_app/src/lib/credibility.selfcheck.js     # 18/18 passing cases
+node _legacy_vite_app/src/utils/callEvaluator.selfcheck.js   # 13/13 passing cases
+node _legacy_vite_app/src/utils/sentiment.selfcheck.js       # 15/15 passing cases
+node _legacy_vite_app/src/utils/credibility.selfcheck.js     # 18/18 passing cases
 ```
+
+> For a beginner-friendly walkthrough and viva cheat sheet, see [PROJECT_GUIDE.md](./PROJECT_GUIDE.md) and [CODE_MAP.md](./CODE_MAP.md).
 
 ---
 
@@ -69,10 +71,10 @@ Every surface in INVESTRA AI transparently labels whether its data is **Real (De
 `.env` and `.env.local` are listed in `.gitignore` and are **never committed**.
 
 ### Frontend (`_legacy_vite_app/.env.example`)
-Optional client-side EmailJS variables (only needed if re-enabling optional welcome emails):
-- `VITE_EMAILJS_SERVICE_ID`
-- `VITE_EMAILJS_TEMPLATE_ID`
-- `VITE_EMAILJS_PUBLIC_KEY`
+The frontend works out of the box without any `.env` file. Optional local dev overrides:
+- `BACKEND_PORT` (default `5001`)
+- `VITE_BACKEND_ORIGIN` (default `http://127.0.0.1:5001`)
+- `VITE_DISABLE_AUTO_BACKEND` (default `0`; set to `1` to disable auto-starting the Express backend)
 
 ### Backend (`backend/.env.example`)
 When deploying the Express API (`backend/`), configure `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, and SMTP variables in your Vercel project settings.
@@ -119,11 +121,15 @@ npm run refresh-data
 │   │   ├── context/           # AuthContext
 │   │   ├── data/              # marketSnapshot.json, snapshotLoader, stocks, indices, news, finfluencers
 │   │   ├── hooks/             # useAuth, useCountUp, useMarketData, usePortfolio, useWatchlist
-│   │   ├── lib/               # apiClient, callEvaluator, callStore, compareInsights, credibility, format, liveMarketStore, portfolioStore, profileStore, quickTake, sentiment, stockUtils, userConstants, watchlistStore, workspaceManager (+ *.selfcheck.js)
+│   │   ├── services/          # apiClient (HTTP-only cookie fetch wrapper)
+│   │   ├── stores/            # workspaceManager, portfolioStore, watchlistStore, liveMarketStore, profileStore, callStore
+│   │   ├── utils/             # callEvaluator, compareInsights, credibility, format, quickTake, sentiment, stockUtils, userConstants (+ *.selfcheck.js)
 │   │   └── pages/             # Dashboard, Discover, StockDetail, Compare, Insights, Trading, WatchlistPage, Finfluencers, ProfileDetail, FinfluencerDetail, ProfilePage, AuthPage, VerifyEmailPage, NotFound
 │   ├── vercel.json            # SPA fallback rewrites + /api proxy to backend
 │   └── vite.config.js
-├── backend/                   # Express + MongoDB API (Vercel: pbl-investra-api)
+├── backend/                   # Express + MongoDB API (config, middleware, models, routes, controllers, services)
+├── PROJECT_GUIDE.md           # Complete beginner-friendly architecture & viva guide
+├── CODE_MAP.md                # Quick-navigation table (Feature -> File -> Purpose)
 ├── README.md
 ├── DATA_SOURCES.md
 └── VIVA_NOTES.md

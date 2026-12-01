@@ -5,7 +5,7 @@ import Topbar from './Topbar.jsx';
 import MobileNav from './MobileNav.jsx';
 import DemoModeBanner from '../auth/DemoModeBanner.jsx';
 import LoginRequiredModal from '../auth/LoginRequiredModal.jsx';
-import { startLiveMarketPolling } from '../../lib/liveMarketStore.js';
+import { startLiveMarketPolling } from '../../stores/liveMarketStore.js';
 
 export function AppShell() {
   useEffect(() => {

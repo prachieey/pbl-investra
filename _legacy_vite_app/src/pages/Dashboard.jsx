@@ -1,3 +1,14 @@
+/**
+ * Dashboard Page (`src/pages/Dashboard.jsx`) — Route: `/`
+ *
+ * Purpose:
+ *   The main landing overview combining:
+ *   - Indian market indices (NIFTY 50, SENSEX, BANK NIFTY, NIFTY IT) with live quote overlay
+ *   - Top gainers/losers and sector breakdown from the 16-stock NSE dataset
+ *   - Rule-based market mood summary (`utils/sentiment.js`)
+ *   - Virtual portfolio value & P&L widget (`hooks/usePortfolio.js`) for signed-in / demo users
+ */
+
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -25,13 +36,13 @@ import {
 import { STOCKS } from '../data/stocks.js';
 import { INDICES } from '../data/indices.js';
 import { NEWS_HEADLINES } from '../data/news.js';
-import { analyzeAll, marketMood, summarizeBySymbol } from '../lib/sentiment.js';
+import { analyzeAll, marketMood, summarizeBySymbol } from '../utils/sentiment.js';
 import { usePortfolio } from '../hooks/usePortfolio.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useMarketData } from '../hooks/useMarketData.js';
 import { useCountUp } from '../hooks/useCountUp.js';
-import { getDashboardTip } from '../lib/userConstants.js';
-import { formatINR, formatPercent, compactNumber } from '../lib/format.js';
+import { getDashboardTip } from '../utils/userConstants.js';
+import { formatINR, formatPercent, compactNumber } from '../utils/format.js';
 
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';

@@ -1,3 +1,15 @@
+/**
+ * Stock Detail Page (`src/pages/StockDetail.jsx`) — Route: `/discover/:symbol`
+ *
+ * Purpose:
+ *   Deep-dive analytics page for a single NSE stock (e.g., `/discover/TCS`):
+ *   - Interactive Recharts price history chart (1W, 1M, 3M timeframes)
+ *   - Key valuation metrics (P/E, Market Cap, 52W High/Low range)
+ *   - Rule-based quantitative Quick-Take bullets (`utils/quickTake.js`)
+ *   - Related sample news sentiment (`utils/sentiment.js`) & tracked finfluencer calls
+ *   - Quick actions to star (Watchlist), Compare, or Paper Trade the stock
+ */
+
 import React, { useState, useMemo, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
@@ -28,16 +40,16 @@ import {
 import { STOCKS } from '../data/stocks.js';
 import { useMarketData } from '../hooks/useMarketData.js';
 import { NEWS_HEADLINES } from '../data/news.js';
-import { analyzeAll, summarizeBySymbol } from '../lib/sentiment.js';
-import { getEvaluatedCallsBySymbol } from '../lib/callStore.js';
-import { getProfileDisplayName } from '../lib/profileStore.js';
-import { formatINR, formatPercent } from '../lib/format.js';
+import { analyzeAll, summarizeBySymbol } from '../utils/sentiment.js';
+import { getEvaluatedCallsBySymbol } from '../stores/callStore.js';
+import { getProfileDisplayName } from '../stores/profileStore.js';
+import { formatINR, formatPercent } from '../utils/format.js';
 import {
   calculatePeriodChange,
   get52WeekPosition,
   parseMarketCapWeight,
-} from '../lib/stockUtils.js';
-import { generateQuickTake } from '../lib/quickTake.js';
+} from '../utils/stockUtils.js';
+import { generateQuickTake } from '../utils/quickTake.js';
 import { useWatchlist } from '../hooks/useWatchlist.js';
 import { usePortfolio } from '../hooks/usePortfolio.js';
 import { useAuth } from '../hooks/useAuth.js';

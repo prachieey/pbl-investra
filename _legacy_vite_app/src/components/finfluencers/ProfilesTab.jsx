@@ -30,9 +30,9 @@ import {
   getProfileDisplayName,
   PLATFORMS,
   SEBI_STATUSES,
-} from '../../lib/profileStore.js';
-import { getEvaluatedCallsByProfileId } from '../../lib/callStore.js';
-import { calculateCallStats } from '../../lib/callEvaluator.js';
+} from '../../stores/profileStore.js';
+import { getEvaluatedCallsByProfileId } from '../../stores/callStore.js';
+import { calculateCallStats } from '../../utils/callEvaluator.js';
 import { marketDataMeta } from '../../data/stocks.js';
 import { useAuth } from '../../hooks/useAuth.js';
 

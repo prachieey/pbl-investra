@@ -4,7 +4,7 @@ import { Modal } from './Modal.jsx';
 import { Button } from './Button.jsx';
 import { snapshotMeta, isSnapshotAvailable } from '../../data/snapshotLoader.js';
 import { STOCKS } from '../../data/stocks.js';
-import { formatIST } from '../../lib/format.js';
+import { formatIST } from '../../utils/format.js';
 import { useMarketData } from '../../hooks/useMarketData.js';
 
 export function DataStatusModal({ isOpen, onClose }) {

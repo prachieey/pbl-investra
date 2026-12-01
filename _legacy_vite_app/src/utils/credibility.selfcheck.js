@@ -1,6 +1,6 @@
 /**
  * CREDIBILITY SCORING ENGINE SELF-CHECK SUITE
- * Run with: node src/lib/credibility.selfcheck.js
+ * Run with: node src/utils/credibility.selfcheck.js
  */
 
 import {

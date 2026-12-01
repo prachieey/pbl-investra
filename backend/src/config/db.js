@@ -1,3 +1,15 @@
+/**
+ * Database Connection Manager (`backend/src/config/db.js`)
+ *
+ * Purpose:
+ *   Connects Mongoose to MongoDB with a 3-tier fallback strategy:
+ *   1. If `MONGODB_URI` is set in `.env` (e.g., MongoDB Atlas), connect to it directly.
+ *   2. In local dev without `MONGODB_URI`, try a locally installed `mongod` on port 27017.
+ *   3. If no local `mongod` is running, automatically launch an embedded MongoDB
+ *      instance (`mongodb-memory-server`) backed by `backend/.data/mongodb` so
+ *      the project works out-of-the-box for demos and viva presentations.
+ */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

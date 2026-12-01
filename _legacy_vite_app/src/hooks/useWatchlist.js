@@ -3,7 +3,7 @@ import {
   getWatchlist,
   subscribeWatchlist,
   toggleWatchlistSymbol,
-} from '../lib/watchlistStore.js';
+} from '../stores/watchlistStore.js';
 
 /**
  * Hook to read and toggle watchlist symbols reactively across components

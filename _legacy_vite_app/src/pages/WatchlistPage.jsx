@@ -1,3 +1,12 @@
+/**
+ * Personal Watchlist Page (`src/pages/WatchlistPage.jsx`) — Route: `/watchlist`
+ *
+ * Purpose:
+ *   Displays the user's starred NSE stocks with live/snapshot prices, day change,
+ *   and quick links to Stock Detail, Compare, or Paper Trading.
+ *   Synced to MongoDB via `/api/watchlist` (or localStorage in Demo Mode) through `useWatchlist()`.
+ */
+
 import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -13,7 +22,7 @@ import { STOCKS } from '../data/stocks.js';
 import { useWatchlist } from '../hooks/useWatchlist.js';
 import { useMarketData } from '../hooks/useMarketData.js';
 import { useAuth } from '../hooks/useAuth.js';
-import { formatINR, formatPercent } from '../lib/format.js';
+import { formatINR, formatPercent } from '../utils/format.js';
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import DataTag from '../components/ui/DataTag.jsx';

@@ -6,8 +6,8 @@ import {
   resetPortfolioAsync,
   buyStockAsync,
   sellStockAsync,
-} from '../lib/portfolioStore.js';
-import { subscribeMarketData } from '../lib/liveMarketStore.js';
+} from '../stores/portfolioStore.js';
+import { subscribeMarketData } from '../stores/liveMarketStore.js';
 
 /**
  * Custom React hook to consume and react to portfolio state changes

@@ -1,3 +1,14 @@
+/**
+ * Express Server Entry Point (`backend/src/server.js`)
+ *
+ * Purpose:
+ *   Configures and starts the INVESTRA AI backend API server.
+ *   - Loads environment variables from `backend/.env`
+ *   - Adds security headers, CORS (for local dev + Vercel frontend), cookie parsing, and JSON body parsing
+ *   - Mounts all API route modules (`/api/auth`, `/api/workspace`, `/api/portfolio`, `/api/watchlist`, `/api/journal`, `/api/claims`)
+ *   - Supports BOTH local development (`node src/server.js`) and Vercel serverless deployment (`export default vercelHandler`)
+ */
+
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';

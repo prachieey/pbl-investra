@@ -1,3 +1,18 @@
+/**
+ * Authentication & Rate-Limiting Middleware (`backend/src/middleware/auth.js`)
+ *
+ * Purpose:
+ *   Handles JWT (JSON Web Token) signing, HTTP-only cookie management,
+ *   route protection (`requireAuth`), and brute-force protection (`rateLimitAuth`).
+ *
+ * How authentication works:
+ *   1. On login/signup, `signAuthToken(userId)` creates a signed 7-day JWT containing `{ sub: userId }`.
+ *   2. `setAuthCookie(res, token)` stores the JWT in an `httpOnly` cookie (`investra_token`) so
+ *      browser JavaScript cannot read or steal it via XSS attacks.
+ *   3. On protected API requests, `requireAuth` extracts the cookie, verifies the JWT signature
+ *      using `JWT_SECRET`, and attaches `req.userId` for downstream controllers.
+ */
+
 import jwt from 'jsonwebtoken';
 
 export const AUTH_COOKIE_NAME = 'investra_token';

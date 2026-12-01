@@ -1,3 +1,13 @@
+/**
+ * Backend Market Data Loader (`backend/src/services/marketData.js`)
+ *
+ * Purpose:
+ *   Reads the NSE market snapshot (`_legacy_vite_app/src/data/marketSnapshot.json`)
+ *   and caches it in memory (auto-reloading if the file's modified timestamp changes).
+ *   Used by the Portfolio controller (for execution prices & P&L valuation),
+ *   Watchlist controller (symbol validation), and Claim Analyzer (historical backtesting).
+ */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

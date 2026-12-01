@@ -3,7 +3,7 @@ import {
   getMarketDataState,
   subscribeMarketData,
   refreshMarketData,
-} from '../lib/liveMarketStore.js';
+} from '../stores/liveMarketStore.js';
 
 export function useMarketData() {
   const [marketState, setMarketState] = useState(() => getMarketDataState());

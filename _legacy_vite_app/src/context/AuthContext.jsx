@@ -1,6 +1,21 @@
+/**
+ * Authentication Context (`src/context/AuthContext.jsx`)
+ *
+ * Purpose:
+ *   Provides global authentication state and actions (`login`, `signup`, `logout`,
+ *   `enterDemoMode`, `verifyEmail`, `updateProfile`, `changePassword`) to the entire React app.
+ *
+ * How sessions work on the frontend:
+ *   - On app load, calls `GET /api/auth/me` (with `credentials: 'include'` so the browser sends
+ *     the HTTP-only JWT cookie automatically).
+ *   - If valid, activates the user's isolated MongoDB workspace via `workspaceManager.js`.
+ *   - If unauthenticated but Demo Mode was previously enabled, activates the localStorage Demo Sandbox.
+ *   - Listens for `investra_session_expired` events (fired by `apiClient.js` on HTTP 401) to prompt re-login.
+ */
+
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { AuthContext } from './authContextValue.js';
-import { apiRequest } from '../lib/apiClient.js';
+import { apiRequest } from '../services/apiClient.js';
 import {
   DEMO_ACCOUNT_USER,
   DEMO_ACTIVE_KEY,
@@ -10,7 +25,7 @@ import {
   activateDemoWorkspace,
   resetAllDemoData,
   deactivateWorkspace,
-} from '../lib/workspaceManager.js';
+} from '../stores/workspaceManager.js';
 
 export function AuthProvider({ children }) {
   const [status, setStatus] = useState('loading'); // 'loading' | 'authenticated' | 'demo' | 'unauthenticated'

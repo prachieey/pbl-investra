@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { BookOpen, Plus, Trash2, CheckCircle2, Loader2 } from 'lucide-react';
 import { STOCKS } from '../../data/stocks.js';
-import { apiRequest } from '../../lib/apiClient.js';
+import { apiRequest } from '../../services/apiClient.js';
 import {
   getActiveTradeJournal,
   getWorkspaceMode,
   replaceActiveTradeJournalFromServer,
   setActiveTradeJournal,
   subscribeWorkspace,
-} from '../../lib/workspaceManager.js';
+} from '../../stores/workspaceManager.js';
 import { useAuth } from '../../hooks/useAuth.js';
 import Card from '../ui/Card.jsx';
 import DataTag from '../ui/DataTag.jsx';

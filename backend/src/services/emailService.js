@@ -1,3 +1,15 @@
+/**
+ * Email Delivery Service (`backend/src/services/emailService.js`)
+ *
+ * Purpose:
+ *   Builds and sends branded HTML + plain-text registration confirmation and email
+ *   verification emails. Supports:
+ *   - Standard SMTP via Nodemailer (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`)
+ *   - Resend HTTP API (`RESEND_API_KEY`)
+ *   - Honest Dev Mode fallback (logs verification link in terminal when unconfigured)
+ *   - Test transport injection (`setTestEmailTransport`) for automated E2E tests
+ */
+
 import nodemailer from 'nodemailer';
 
 let customTestTransport = null;

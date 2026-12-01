@@ -3,7 +3,7 @@ import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { ShieldAlert, LogOut, LogIn, UserPlus } from 'lucide-react';
 import { NAV_SECTIONS } from './navItems.js';
 import { useAuth } from '../../hooks/useAuth.js';
-import { getUserInitials } from '../../lib/userConstants.js';
+import { getUserInitials } from '../../utils/userConstants.js';
 import Logo from '../ui/Logo.jsx';
 
 export function Sidebar() {

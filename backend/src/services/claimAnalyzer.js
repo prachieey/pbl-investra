@@ -1,3 +1,15 @@
+/**
+ * Deterministic Finfluencer Claim Analyzer (`backend/src/services/claimAnalyzer.js`)
+ *
+ * Purpose:
+ *   Rule-based (no paid LLM required) scanner that inspects a pasted social media
+ *   stock tip / finfluencer claim and produces:
+ *   1. Extracted structured fields (stock symbol, BUY/SELL/HOLD action, entry/target/SL prices, timeframe)
+ *   2. Hype & red-flag detection (guaranteed returns, urgency words, missing stop-loss or SEBI disclosure)
+ *   3. Historical market check against `marketSnapshot.json` (checks target vs 52-week high & backtests call date)
+ *   4. A 0–100 Transparency Score and High / Medium / Low risk level
+ */
+
 import { getAllStocks, getStockBySymbol, loadMarketSnapshot } from './marketData.js';
 
 const HIGH_SEVERITY_HYPE = [

@@ -34,14 +34,14 @@ import {
   getProfiles,
   getProfileDisplayName,
   getProfileInitials,
-} from '../lib/profileStore.js';
+} from '../stores/profileStore.js';
 import {
   getEvaluatedCallsByProfileId,
   addCall,
-} from '../lib/callStore.js';
-import { calculateCallStats } from '../lib/callEvaluator.js';
+} from '../stores/callStore.js';
+import { calculateCallStats } from '../utils/callEvaluator.js';
 import { STOCKS, marketDataMeta } from '../data/stocks.js';
-import { formatINR, formatPercent } from '../lib/format.js';
+import { formatINR, formatPercent } from '../utils/format.js';
 import { useAuth } from '../hooks/useAuth.js';
 
 export function ProfileDetail() {

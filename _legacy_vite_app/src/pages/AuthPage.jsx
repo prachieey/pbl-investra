@@ -1,3 +1,14 @@
+/**
+ * Login & Signup Page (`src/pages/AuthPage.jsx`) — Routes: `/login`, `/signup`, `/register`
+ *
+ * Purpose:
+ *   Unified authentication screen supporting:
+ *   - Account registration (`signup()` -> `POST /api/auth/signup`) with client + server validation
+ *   - Account sign-in (`login()` -> `POST /api/auth/login`) with HTTP-only JWT session cookie
+ *   - One-click Demo Mode (`enterDemoMode()`) for instant sandbox exploration without creating an account
+ *   - Email verification banner & resend link after registration
+ */
+
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {

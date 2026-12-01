@@ -1,3 +1,12 @@
+/**
+ * Vercel Serverless Entry Point (`backend/api/index.js`)
+ *
+ * Purpose:
+ *   Wraps the Express app (`backend/src/server.js`) as a Vercel serverless function.
+ *   `backend/vercel.json` rewrites all incoming requests to `/api/index`, which ensures
+ *   MongoDB is connected and forwards the request to the cached Express app instance.
+ */
+
 import { connectDatabase } from '../src/config/db.js';
 import { createApp } from '../src/server.js';
 

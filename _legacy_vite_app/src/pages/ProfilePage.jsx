@@ -1,3 +1,14 @@
+/**
+ * User Profile & Account Settings Page (`src/pages/ProfilePage.jsx`) — Route: `/profile`
+ *
+ * Purpose:
+ *   Protected account settings page where users can:
+ *   - View account details, email verification status, and resend verification emails
+ *   - Edit display name & investing experience level (`PATCH /api/auth/profile`)
+ *   - Change password (`POST /api/auth/change-password`)
+ *   - Reset Demo Mode data (when signed in as Demo Account) or log out
+ */
+
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -22,7 +33,7 @@ import {
 import Card from '../components/ui/Card.jsx';
 import { ExperienceDropdown } from '../components/profile/ExperienceDropdown.jsx';
 import { useAuth } from '../hooks/useAuth.js';
-import { getUserInitials, getDashboardTip } from '../lib/userConstants.js';
+import { getUserInitials, getDashboardTip } from '../utils/userConstants.js';
 
 export function ProfilePage() {
   const navigate = useNavigate();

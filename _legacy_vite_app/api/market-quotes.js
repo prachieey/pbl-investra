@@ -1,3 +1,13 @@
+/**
+ * Live Market Quotes Serverless Endpoint (`_legacy_vite_app/api/market-quotes.js`)
+ *
+ * Purpose:
+ *   Vercel serverless function (`GET /api/market-quotes`) that fetches fresh delayed
+ *   NSE stock quotes (16 large-cap stocks) and 4 Indian market indices (NIFTY 50, SENSEX,
+ *   BANK NIFTY, NIFTY IT) from Yahoo Finance (`yahoo-finance2`).
+ *   Cached at the CDN edge for 30s (`s-maxage=30`) unless `?force=1` is passed.
+ */
+
 import YahooFinance from 'yahoo-finance2';
 import { metric } from '@vercel/functions';
 

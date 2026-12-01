@@ -18,8 +18,8 @@ import { STOCKS } from '../../data/stocks.js';
 import { usePortfolio } from '../../hooks/usePortfolio.js';
 import { useAuth } from '../../hooks/useAuth.js';
 import { useMarketData } from '../../hooks/useMarketData.js';
-import { getUserInitials } from '../../lib/userConstants.js';
-import { formatINR, formatPercent } from '../../lib/format.js';
+import { getUserInitials } from '../../utils/userConstants.js';
+import { formatINR, formatPercent } from '../../utils/format.js';
 import DataTag from '../ui/DataTag.jsx';
 import DataStatusModal from '../ui/DataStatusModal.jsx';
 

@@ -1,6 +1,6 @@
 /**
  * Unit-style self check test suite for Rule-Based Sentiment Analysis
- * Run with: node src/lib/sentiment.selfcheck.js
+ * Run with: node src/utils/sentiment.selfcheck.js
  */
 
 import { analyzeText } from './sentiment.js';

@@ -1,3 +1,13 @@
+/**
+ * User Database Model (`backend/src/models/User.js`)
+ *
+ * Purpose:
+ *   Defines the MongoDB `users` collection schema using Mongoose.
+ *   Stores account credentials, investing experience level, and email verification state.
+ *   Sensitive fields (`passwordHash`, `emailVerificationTokenHash`, etc.) have `select: false`
+ *   and are stripped by `toPublicJSON()` so they are never accidentally sent to the frontend.
+ */
+
 import mongoose from 'mongoose';
 
 export const EXPERIENCE_LEVELS = [

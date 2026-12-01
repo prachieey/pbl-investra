@@ -1,3 +1,13 @@
+/**
+ * AI Insights & Sentiment Analysis Page (`src/pages/Insights.jsx`) — Route: `/insights`
+ *
+ * Purpose:
+ *   Demonstrates INVESTRA AI's transparent, deterministic financial sentiment engine:
+ *   - Market mood donut chart & breakdown across sample NSE financial headlines (`data/news.js`)
+ *   - Interactive "Try Sentiment Analyzer" playground powered by `utils/sentiment.js`
+ *     (keyword lexicon + negation handling + intensifiers, NOT an opaque black-box ML model)
+ */
+
 import React, { useState, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
@@ -25,7 +35,7 @@ import {
   analyzeAll,
   marketMood,
   summarizeBySymbol,
-} from '../lib/sentiment.js';
+} from '../utils/sentiment.js';
 
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';

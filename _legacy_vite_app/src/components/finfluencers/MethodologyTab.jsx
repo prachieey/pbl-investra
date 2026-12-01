@@ -22,8 +22,8 @@ import {
   getLeaderboardSummary,
   SCORE_WEIGHTS,
   PENALTY_VALUES,
-} from '../../lib/credibility.js';
-import { formatPercent, formatFollowers } from '../../lib/format.js';
+} from '../../utils/credibility.js';
+import { formatPercent, formatFollowers } from '../../utils/format.js';
 
 export function MethodologyTab() {
   const [searchQuery, setSearchQuery] = useState('');

@@ -1,3 +1,14 @@
+/**
+ * Compare Stocks Page (`src/pages/Compare.jsx`) — Route: `/compare`
+ *
+ * Purpose:
+ *   Side-by-side comparison of up to 3 NSE equities:
+ *   - Normalized % performance overlay chart (Recharts LineChart)
+ *   - Metric comparison table (price, day change, P/E, market cap, 52W range, volatility)
+ *   - Automated rule-based comparison takeaways (`utils/compareInsights.js`)
+ *   - Syncs selected symbols to the user's workspace (`stores/workspaceManager.js`)
+ */
+
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -25,20 +36,20 @@ import {
 import { STOCKS, isUsingMarketSnapshot } from '../data/stocks.js';
 import { useMarketData } from '../hooks/useMarketData.js';
 import { NEWS_HEADLINES } from '../data/news.js';
-import { analyzeAll, summarizeBySymbol } from '../lib/sentiment.js';
-import { formatINR, formatPercent } from '../lib/format.js';
+import { analyzeAll, summarizeBySymbol } from '../utils/sentiment.js';
+import { formatINR, formatPercent } from '../utils/format.js';
 import {
   calculatePeriodChange,
   calculateVolatility,
   get52WeekPosition,
   getDistanceFromHigh,
   generateRebasedSeries,
-} from '../lib/stockUtils.js';
-import { generateCompareInsights } from '../lib/compareInsights.js';
+} from '../utils/stockUtils.js';
+import { generateCompareInsights } from '../utils/compareInsights.js';
 import {
   getActiveCompareSymbols,
   setActiveCompareSymbols,
-} from '../lib/workspaceManager.js';
+} from '../stores/workspaceManager.js';
 
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';

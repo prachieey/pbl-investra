@@ -23,7 +23,7 @@ import {
   getActiveWatchlist,
   setActiveWatchlist,
   getActiveTradeJournal,
-} from '../../_legacy_vite_app/src/lib/workspaceManager.js';
+} from '../../_legacy_vite_app/src/stores/workspaceManager.js';
 
 let passed = 0;
 function check(cond, label) {

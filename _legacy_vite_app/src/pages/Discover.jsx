@@ -1,3 +1,12 @@
+/**
+ * Discover Stocks Page (`src/pages/Discover.jsx`) — Route: `/discover`
+ *
+ * Purpose:
+ *   Searchable, filterable, and sortable explorer for all 16 NSE large-cap equities.
+ *   Supports sector filtering, grid/list view toggle, 52-week range position bars,
+ *   starring stocks to the Watchlist (`useWatchlist`), and jumping to Stock Details or Compare.
+ */
+
 import React, { useMemo } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import {
@@ -12,8 +21,8 @@ import {
 } from 'lucide-react';
 
 import { STOCKS } from '../data/stocks.js';
-import { formatINR, formatPercent } from '../lib/format.js';
-import { filterAndSortStocks, get52WeekPosition } from '../lib/stockUtils.js';
+import { formatINR, formatPercent } from '../utils/format.js';
+import { filterAndSortStocks, get52WeekPosition } from '../utils/stockUtils.js';
 import { useWatchlist } from '../hooks/useWatchlist.js';
 import { useMarketData } from '../hooks/useMarketData.js';
 import { useAuth } from '../hooks/useAuth.js';

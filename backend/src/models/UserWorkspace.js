@@ -1,3 +1,16 @@
+/**
+ * UserWorkspace Database Model (`backend/src/models/UserWorkspace.js`)
+ *
+ * Purpose:
+ *   Stores all per-user application data in a single isolated MongoDB document linked
+ *   1-to-1 with a `User` via `userId`:
+ *   - `portfolio`: virtual cash (starts at ₹10,00,000), current stock holdings, trade transactions, and equity snapshots
+ *   - `watchlist`: starred NSE stock symbols
+ *   - `compareSymbols`: up to 3 stock symbols selected for side-by-side comparison
+ *   - `tradeJournal`: user's personal trade rationales and market notes
+ *   - `finfluencerProfiles` & `finfluencerCalls`: user-entered finfluencer directory and tracked calls
+ */
+
 import mongoose from 'mongoose';
 
 export const INITIAL_USER_CASH = 1000000;

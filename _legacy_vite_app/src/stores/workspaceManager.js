@@ -10,7 +10,7 @@
  */
 
 import { STOCKS } from '../data/stocks.js';
-import { apiRequest } from './apiClient.js';
+import { apiRequest } from '../services/apiClient.js';
 
 export const INITIAL_CASH = 1000000;
 

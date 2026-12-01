@@ -10,8 +10,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { STOCKS } from '../../data/stocks.js';
-import { apiRequest } from '../../lib/apiClient.js';
-import { formatINR } from '../../lib/format.js';
+import { apiRequest } from '../../services/apiClient.js';
+import { formatINR } from '../../utils/format.js';
 import Card from '../ui/Card.jsx';
 import DataTag from '../ui/DataTag.jsx';
 
