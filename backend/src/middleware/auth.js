@@ -36,25 +36,32 @@ export function signAuthToken(userId) {
   });
 }
 
-export function setAuthCookie(res, token) {
-  const isProd = process.env.NODE_ENV === 'production';
-  res.cookie(AUTH_COOKIE_NAME, token, {
+function getCookieOptions() {
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const configuredSameSite = (process.env.COOKIE_SAME_SITE || '').trim().toLowerCase();
+  const sameSite =
+    configuredSameSite === 'none' || configuredSameSite === 'strict' || configuredSameSite === 'lax'
+      ? configuredSameSite
+      : 'lax';
+
+  return {
     httpOnly: true,
-    secure: isProd,
-    sameSite: 'lax',
+    // Browsers require `secure: true` whenever `sameSite: 'none'` is used
+    secure: isProd || sameSite === 'none',
+    sameSite,
     path: '/',
+  };
+}
+
+export function setAuthCookie(res, token) {
+  res.cookie(AUTH_COOKIE_NAME, token, {
+    ...getCookieOptions(),
     maxAge: TOKEN_MAX_AGE_MS,
   });
 }
 
 export function clearAuthCookie(res) {
-  const isProd = process.env.NODE_ENV === 'production';
-  res.clearCookie(AUTH_COOKIE_NAME, {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: 'lax',
-    path: '/',
-  });
+  res.clearCookie(AUTH_COOKIE_NAME, getCookieOptions());
 }
 
 export function extractToken(req) {
@@ -110,6 +117,16 @@ const MAX_AUTH_ATTEMPTS = 30;
 export function rateLimitAuth(req, res, next) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
+
+  // Periodically prune expired entries so memory never grows unbounded
+  if (attemptsByIp.size > 2000) {
+    for (const [key, val] of attemptsByIp.entries()) {
+      if (now - val.windowStart > WINDOW_MS) {
+        attemptsByIp.delete(key);
+      }
+    }
+  }
+
   const entry = attemptsByIp.get(ip);
 
   if (!entry || now - entry.windowStart > WINDOW_MS) {

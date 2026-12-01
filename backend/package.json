@@ -8,9 +8,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node tests/auth_and_isolation.test.mjs",
-    "test:core": "node tests/core_apis.test.mjs",
-    "test:all": "node tests/auth_and_isolation.test.mjs && node tests/core_apis.test.mjs"
+    "test": "NODE_ENV=test node tests/auth_and_isolation.test.mjs",
+    "test:core": "NODE_ENV=test node tests/core_apis.test.mjs",
+    "test:all": "NODE_ENV=test node tests/auth_and_isolation.test.mjs && NODE_ENV=test node tests/core_apis.test.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

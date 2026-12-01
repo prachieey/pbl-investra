@@ -39,6 +39,15 @@ const allowedOrigins = new Set(
     .filter(Boolean)
 );
 
+const VERCEL_PREVIEW_ORIGIN_REGEX = /^https:\/\/pbl-investra(-[a-z0-9-]+)?\.vercel\.app$/i;
+
+function isOriginAllowed(origin) {
+  if (!origin) return true;
+  if (allowedOrigins.has(origin)) return true;
+  if (VERCEL_PREVIEW_ORIGIN_REGEX.test(origin)) return true;
+  return false;
+}
+
 export function createApp() {
   // Fail fast if JWT_SECRET is missing or weak
   getJwtSecret();
@@ -57,11 +66,13 @@ export function createApp() {
   app.use(
     cors({
       origin(origin, callback) {
-        // Allow same-origin / proxied requests (no Origin header) and configured dev origins
-        if (!origin || allowedOrigins.has(origin)) {
+        // Allow same-origin / proxied requests (no Origin header), configured origins, and Investra Vercel previews
+        if (isOriginAllowed(origin)) {
           return callback(null, true);
         }
-        return callback(new Error('Origin not allowed by CORS'));
+        const corsErr = new Error('Origin not allowed by CORS');
+        corsErr.status = 403;
+        return callback(corsErr);
       },
       credentials: true,
     })
@@ -152,12 +163,16 @@ function sendJson(res, statusCode, payload) {
 
 export default async function vercelHandler(req, res) {
   const pathOnly = (req.url || '/').split('?')[0];
-  const isPublicStatusRoute = pathOnly === '/' || pathOnly === '/api/health';
+  // Health, root status, and stateless rule-based claim analysis do not require MongoDB
+  const isDbOptionalRoute =
+    pathOnly === '/' ||
+    pathOnly === '/api/health' ||
+    pathOnly.startsWith('/api/claims');
 
   try {
     await connectDatabase();
   } catch (err) {
-    if (!isPublicStatusRoute) {
+    if (!isDbOptionalRoute) {
       console.error('[Investra Vercel API] Database connection failed:', err?.message || err);
       return sendJson(res, 503, {
         ok: false,

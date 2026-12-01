@@ -25,6 +25,7 @@ const router = express.Router();
 
 // Public authentication endpoints (rate-limited to prevent brute-force / spam)
 router.post('/signup', rateLimitAuth, signup);
+router.post('/register', rateLimitAuth, signup);
 router.post('/login', rateLimitAuth, login);
 router.post('/logout', logout);
 

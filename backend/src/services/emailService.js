@@ -49,7 +49,9 @@ export function resolveAppBaseUrl(req) {
       // ignore
     }
   }
-  return 'http://localhost:5173';
+  return process.env.VERCEL || process.env.NODE_ENV === 'production'
+    ? 'https://pbl-investra.vercel.app'
+    : 'http://localhost:5173';
 }
 
 export function buildRegistrationEmailContent({ name, email, verificationUrl }) {

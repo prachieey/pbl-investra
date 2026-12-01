@@ -55,10 +55,19 @@ async function connectDatabaseInternal() {
 
   // 1. Explicit MONGODB_URI (Atlas or custom MongoDB instance)
   if (configuredUri) {
-    await mongoose.connect(configuredUri, {
-      dbName: process.env.MONGODB_DB_NAME || 'investra',
+    const connectOptions = {
       serverSelectionTimeoutMS: 8000,
-    });
+    };
+    // Respect an explicit MONGODB_DB_NAME, or default to 'investra' only if the URI omits a database path
+    const explicitDbName = (process.env.MONGODB_DB_NAME || '').trim();
+    const uriHasDbPath = /^mongodb(\+srv)?:\/\/[^/]+\/[^?]+/.test(configuredUri);
+    if (explicitDbName) {
+      connectOptions.dbName = explicitDbName;
+    } else if (!uriHasDbPath) {
+      connectOptions.dbName = 'investra';
+    }
+
+    await mongoose.connect(configuredUri, connectOptions);
     connectionMode = 'mongodb_uri';
     console.log('[MongoDB] Connected via MONGODB_URI');
     return mongoose.connection;
@@ -67,6 +76,21 @@ async function connectDatabaseInternal() {
   // In production / Vercel serverless, never attempt local mongod or mongodb-memory-server
   if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
     throw new Error('MONGODB_URI environment variable is required in production.');
+  }
+
+  // In automated tests, always use an isolated ephemeral embedded MongoDB instance
+  // so tests never collide with a running local dev server's persistent dbPath.
+  if (process.env.NODE_ENV === 'test') {
+    const { MongoMemoryServer } = await import('mongodb-memory-server');
+    memoryServer = await MongoMemoryServer.create({
+      instance: {
+        dbName: 'investra',
+      },
+    });
+    connectionMode = 'embedded_test_mongod';
+    const memUri = memoryServer.getUri('investra');
+    await mongoose.connect(memUri);
+    return mongoose.connection;
   }
 
   // 2. Try local MongoDB daemon on default port 27017
