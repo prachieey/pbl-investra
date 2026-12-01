@@ -1,3 +1,8 @@
+/**
+ * INVESTRA AI — User Experience Level Constants
+ * Defines experience tiers, labels, and tailored onboarding tips.
+ */
+
 export const EXPERIENCE_LEVELS = [
   {
     value: 'Beginner',

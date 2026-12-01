@@ -1,3 +1,8 @@
+/**
+ * INVESTRA AI — Personal Watchlist Store
+ * Handles watchlist state mutations and syncing across Demo Mode and authenticated workspaces.
+ */
+
 import { apiRequest } from './apiClient.js';
 import {
   getActiveWatchlist,

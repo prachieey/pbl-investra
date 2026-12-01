@@ -1,3 +1,8 @@
+/**
+ * INVESTRA AI — Multi-Stock Comparison Insights
+ * Pure rule-based helpers for side-by-side return, volatility, and valuation takeaways.
+ */
+
 import {
   calculatePeriodChange,
   calculateVolatility,

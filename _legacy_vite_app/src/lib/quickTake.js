@@ -1,3 +1,8 @@
+/**
+ * INVESTRA AI — Quantitative Quick Take Generator
+ * Produces deterministic, rule-based summary bullets for an individual stock.
+ */
+
 import { calculatePeriodChange, calculateVolatility } from './stockUtils.js';
 
 /**

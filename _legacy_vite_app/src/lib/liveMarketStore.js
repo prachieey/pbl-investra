@@ -1,3 +1,8 @@
+/**
+ * INVESTRA AI — Live Market Store
+ * Manages live market quote refreshes overlaid on top of the offline NSE market snapshot.
+ */
+
 import { STOCKS, formatMarketCapLabel, marketDataMeta } from '../data/stocks.js';
 import { INDICES } from '../data/indices.js';
 
