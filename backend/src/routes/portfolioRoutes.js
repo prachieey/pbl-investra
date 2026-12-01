@@ -10,6 +10,7 @@ import { requireAuth } from '../middleware/auth.js';
 import {
   getPortfolio,
   getTransactions,
+  getPortfolioPerformance,
   buyStock,
   sellStock,
   resetPortfolio,
@@ -22,6 +23,7 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.get('/', getPortfolio);
+router.get('/performance', getPortfolioPerformance);
 router.get('/transactions', getTransactions);
 router.post('/buy', buyStock);
 router.post('/sell', sellStock);

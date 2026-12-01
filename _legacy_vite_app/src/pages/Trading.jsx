@@ -48,6 +48,7 @@ import Sparkline from '../components/ui/Sparkline.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import Toast from '../components/ui/Toast.jsx';
 import TradeJournalSection from '../components/trading/TradeJournalSection.jsx';
+import PortfolioPerformancePanel from '../components/trading/PortfolioPerformancePanel.jsx';
 
 const ALLOCATION_COLORS = [
   '#3C7BEA',
@@ -79,7 +80,7 @@ function AllocationTooltip({ active, payload }) {
 export function Trading() {
   const { version: marketVersion } = useMarketData();
   const [searchParams] = useSearchParams();
-  const { metrics, buy, sell, resetPortfolio } = usePortfolio();
+  const { portfolio, metrics, buy, sell, resetPortfolio } = usePortfolio();
   const { user, isDemo } = useAuth();
   const [showV2Notice, setShowV2Notice] = useState(() => !hasSeenV2ResetNotice());
 
@@ -405,26 +406,30 @@ export function Trading() {
       {/* 1. SUMMARY STRIP (STAT TILES) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <StatTile
-          label="Cash Available"
+          label="Portfolio Value"
+          value={formatINR(metrics.totalPortfolioValue)}
+          subtext={`Holdings: ${formatINR(metrics.holdingsValue)}`}
+          icon={Briefcase}
+        />
+        <StatTile
+          label="Cash Balance"
           value={formatINR(metrics.cash)}
           subtext="Liquid paper funds"
           icon={Wallet}
         />
         <StatTile
-          label="Invested Capital"
-          value={formatINR(metrics.investedAmount)}
-          subtext="Cost basis"
+          label="Today's P&L"
+          value={`${metrics.todayPnL >= 0 ? '+' : '-'}${formatINR(Math.abs(metrics.todayPnL), true)}`}
+          change={formatPercent(metrics.todayPnLPercent)}
+          isPositive={metrics.todayPnL >= 0}
+          subtext="Session baseline"
         />
         <StatTile
-          label="Holdings Value"
-          value={formatINR(metrics.holdingsValue)}
-          subtext="Market value"
-          icon={Briefcase}
-        />
-        <StatTile
-          label="Total Portfolio"
-          value={formatINR(metrics.totalPortfolioValue)}
-          subtext="Cash + Holdings"
+          label="Total P&L"
+          value={`${metrics.overallPnL >= 0 ? '+' : '-'}${formatINR(Math.abs(metrics.overallPnL), true)}`}
+          change={formatPercent(metrics.overallPnLPercent)}
+          isPositive={metrics.overallPnL >= 0}
+          subtext="Overall return"
         />
         <StatTile
           label="Unrealized P&L"
@@ -436,11 +441,20 @@ export function Trading() {
         <StatTile
           label="Realized P&L"
           value={formatINR(metrics.realizedPnL)}
-          change={metrics.realizedPnL > 0 ? '+₹' + metrics.realizedPnL : undefined}
+          change={metrics.realizedPnL > 0 ? `+${formatINR(metrics.realizedPnL)}` : undefined}
           isPositive={metrics.realizedPnL >= 0}
           subtext="Closed trades"
         />
       </div>
+
+      {/* 1B. INTRADAY CANDLESTICK & DAY-WISE PORTFOLIO PERFORMANCE PANEL */}
+      <PortfolioPerformancePanel
+        selectedSymbol={currentStock.symbol}
+        portfolio={portfolio}
+        metrics={metrics}
+        isAuthenticated={Boolean(user && !isDemo)}
+        marketVersion={marketVersion}
+      />
 
       {/* 2. MAIN TRADING INTERACTION: TWO-COLUMN LAYOUT */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -727,7 +741,8 @@ export function Trading() {
                       <th className="py-2.5 px-3 text-right">Qty</th>
                       <th className="py-2.5 px-3 text-right">Avg Price</th>
                       <th className="py-2.5 px-3 text-right">Current</th>
-                      <th className="py-2.5 px-3 text-right">Current Value</th>
+                      <th className="py-2.5 px-3 text-right">Value</th>
+                      <th className="py-2.5 px-3 text-right">Today&apos;s P&amp;L</th>
                       <th className="py-2.5 px-3 text-right">Unrealized P&amp;L</th>
                       <th className="py-2.5 px-3 text-center">Action</th>
                     </tr>
@@ -735,12 +750,15 @@ export function Trading() {
                   <tbody className="divide-y divide-white/[0.04]">
                     {metrics.holdings.map((holding) => {
                       const isHoldingPos = holding.unrealizedPnl >= 0;
+                      const isTodayPos = (holding.todayPnl ?? 0) >= 0;
                       return (
                         <tr key={holding.symbol} className="hover:bg-[#1558c9]/[0.06] transition-colors">
                           <td className="py-3 px-3">
-                            <Link
-                              to={`/discover/${holding.symbol}`}
-                              className="flex flex-col group"
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSymbol(holding.symbol)}
+                              className="flex flex-col text-left group"
+                              title={`View ${holding.symbol} intraday candlestick chart`}
                             >
                               <span className="font-mono text-xs font-semibold text-[#F2F5FB] group-hover:text-[#6C9CF5] transition-colors">
                                 {holding.symbol}
@@ -748,7 +766,7 @@ export function Trading() {
                               <span className="text-[10px] text-[#A3ADC2] truncate max-w-[140px]">
                                 {holding.stockName}
                               </span>
-                            </Link>
+                            </button>
                           </td>
                           <td className="py-3 px-3 text-right font-mono text-[#F2F5FB]">
                             {holding.qty}
@@ -761,6 +779,26 @@ export function Trading() {
                           </td>
                           <td className="py-3 px-3 text-right font-mono font-medium text-[#F2F5FB]">
                             {formatINR(holding.value)}
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <div className="flex flex-col items-end font-mono">
+                              <span
+                                className={`font-medium tabular-nums ${
+                                  isTodayPos ? 'text-[#22C55E]' : 'text-[#FF5C70]'
+                                }`}
+                              >
+                                {isTodayPos
+                                  ? `+${formatINR(holding.todayPnl ?? 0, true)}`
+                                  : `-${formatINR(Math.abs(holding.todayPnl ?? 0), true)}`}
+                              </span>
+                              <span
+                                className={`text-[10px] tabular-nums ${
+                                  isTodayPos ? 'text-[#22C55E]/80' : 'text-[#FF5C70]/80'
+                                }`}
+                              >
+                                {formatPercent(holding.todayPnlPercent ?? 0)}
+                              </span>
+                            </div>
                           </td>
                           <td className="py-3 px-3 text-right">
                             <div className="flex flex-col items-end font-mono">

@@ -94,6 +94,10 @@ const apiProxy = {
     target: BACKEND_TARGET,
     changeOrigin: true,
   },
+  '/api/market': {
+    target: BACKEND_TARGET,
+    changeOrigin: true,
+  },
   '/api/health': {
     target: BACKEND_TARGET,
     changeOrigin: true,

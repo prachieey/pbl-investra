@@ -15,7 +15,9 @@ import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import swaggerUi from 'swagger-ui-express';
 import { connectDatabase, disconnectDatabase, getDbStatus } from './config/db.js';
+import { swaggerSpec } from './config/swagger.js';
 import { getJwtSecret } from './middleware/auth.js';
 import authRoutes from './routes/authRoutes.js';
 import workspaceRoutes from './routes/workspaceRoutes.js';
@@ -23,6 +25,7 @@ import portfolioRoutes from './routes/portfolioRoutes.js';
 import watchlistRoutes from './routes/watchlistRoutes.js';
 import journalRoutes from './routes/journalRoutes.js';
 import claimRoutes from './routes/claimRoutes.js';
+import marketRoutes from './routes/marketRoutes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -41,9 +44,16 @@ const allowedOrigins = new Set(
 
 const VERCEL_PREVIEW_ORIGIN_REGEX = /^https:\/\/pbl-investra(-[a-z0-9-]+)?\.vercel\.app$/i;
 
+const SELF_ORIGINS = new Set([
+  `http://localhost:${PORT}`,
+  `http://127.0.0.1:${PORT}`,
+  'https://pbl-investra-api.vercel.app',
+]);
+
 function isOriginAllowed(origin) {
   if (!origin) return true;
   if (allowedOrigins.has(origin)) return true;
+  if (SELF_ORIGINS.has(origin)) return true;
   if (VERCEL_PREVIEW_ORIGIN_REGEX.test(origin)) return true;
   return false;
 }
@@ -87,10 +97,23 @@ export function createApp() {
       service: 'investra-backend',
       frontend: 'https://pbl-investra.vercel.app',
       health: '/api/health',
+      docs: '/api-docs',
       db: getDbStatus(),
       timestamp: new Date().toISOString(),
     });
   });
+
+  app.get('/api-docs.json', (_req, res) => {
+    res.status(200).json(swaggerSpec);
+  });
+
+  app.use(
+    '/api-docs',
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerSpec, {
+      customSiteTitle: 'INVESTRA AI — API Docs',
+    })
+  );
 
   app.get('/api/health', (_req, res) => {
     res.status(200).json({
@@ -107,6 +130,7 @@ export function createApp() {
   app.use('/api/watchlist', watchlistRoutes);
   app.use('/api/journal', journalRoutes);
   app.use('/api/claims', claimRoutes);
+  app.use('/api/market', marketRoutes);
 
   // 404 for unknown API endpoints
   app.use('/api', (_req, res) => {
@@ -167,7 +191,9 @@ export default async function vercelHandler(req, res) {
   const isDbOptionalRoute =
     pathOnly === '/' ||
     pathOnly === '/api/health' ||
-    pathOnly.startsWith('/api/claims');
+    pathOnly.startsWith('/api-docs') ||
+    pathOnly.startsWith('/api/claims') ||
+    pathOnly.startsWith('/api/market');
 
   try {
     await connectDatabase();

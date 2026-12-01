@@ -412,37 +412,90 @@ export async function resetPortfolioAsync() {
 }
 
 /**
- * Calculates current portfolio metrics based on active stock prices and store state
+ * Calculates current portfolio metrics based on active stock prices and store state.
+ * Strictly separates Today's P&L (relative to beginning-of-session baseline)
+ * from Overall / Unrealized P&L (relative to weighted-average buy price and initial capital).
  * @param {object} [portfolioState]
  */
 export function computePortfolioMetrics(portfolioState) {
   const portfolio = portfolioState || getPortfolio();
   const stockMap = new Map(STOCKS.map((s) => [s.symbol, s]));
+  const transactions = Array.isArray(portfolio.transactions) ? portfolio.transactions : [];
+  const holdings = Array.isArray(portfolio.holdings) ? portfolio.holdings : [];
+  const cash = Math.round((portfolio.cash ?? INITIAL_CASH) * 100) / 100;
+
+  // Determine today's date in IST (Asia/Kolkata) to isolate today's trades
+  const todayIst = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+
+  const todaysTransactions = transactions.filter((tx) => {
+    if (!tx?.timestamp) return false;
+    const d = new Date(tx.timestamp);
+    if (Number.isNaN(d.getTime())) return false;
+    const txIst = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+    return txIst === todayIst;
+  });
+
+  // Track shares purchased during today's session so per-holding Today's P&L
+  // uses previous close for carry-over shares and execution price for today's buys.
+  const boughtTodayBySymbol = new Map();
+  for (const tx of todaysTransactions) {
+    if (tx.type === 'BUY') {
+      const prev = boughtTodayBySymbol.get(tx.symbol) || { qty: 0, total: 0 };
+      prev.qty += Number(tx.qty) || 0;
+      prev.total += Number(tx.total) || 0;
+      boughtTodayBySymbol.set(tx.symbol, prev);
+    }
+  }
 
   let totalHoldingsValue = 0;
   let totalInvestedCost = 0;
-  let dayChangeAmount = 0;
 
   // Realized P&L from all SELL transactions
-  const realizedPnL = Math.round(
-    (portfolio.transactions || [])
-      .filter((tx) => tx.type === 'SELL' && typeof tx.realizedPnl === 'number')
-      .reduce((sum, tx) => sum + tx.realizedPnl, 0) * 100
-  ) / 100;
+  const realizedPnL =
+    Math.round(
+      transactions
+        .filter((tx) => tx.type === 'SELL' && typeof tx.realizedPnl === 'number')
+        .reduce((sum, tx) => sum + tx.realizedPnl, 0) * 100
+    ) / 100;
 
-  const enrichedHoldings = (portfolio.holdings || []).map((item) => {
+  const enrichedHoldings = holdings.map((item) => {
     const stock = stockMap.get(item.symbol);
     const currentPrice = stock ? stock.price : item.avgPrice;
-    const prevClose = stock ? stock.previousClose : item.avgPrice;
+    const prevClose = stock?.previousClose ?? stock?.open ?? currentPrice;
     const value = Math.round(item.qty * currentPrice * 100) / 100;
     const cost = Math.round(item.qty * item.avgPrice * 100) / 100;
     const pnl = Math.round((value - cost) * 100) / 100;
     const pnlPercent = cost > 0 ? Math.round((pnl / cost) * 10000) / 100 : 0;
-    const dayChange = Math.round(item.qty * (currentPrice - prevClose) * 100) / 100;
+
+    // Per-holding Today's P&L (kept strictly separate from overall unrealized P&L)
+    const boughtToday = boughtTodayBySymbol.get(item.symbol);
+    const intradayQty = boughtToday ? Math.min(item.qty, boughtToday.qty) : 0;
+    const intradayAvg =
+      boughtToday && boughtToday.qty > 0 ? boughtToday.total / boughtToday.qty : currentPrice;
+    const carryOverQty = Math.max(0, item.qty - intradayQty);
+
+    const todayPnl =
+      Math.round(
+        (carryOverQty * (currentPrice - prevClose) + intradayQty * (currentPrice - intradayAvg)) *
+          100
+      ) / 100;
+    const todayBaseline =
+      Math.round((carryOverQty * prevClose + intradayQty * intradayAvg) * 100) / 100;
+    const todayPnlPercent =
+      todayBaseline > 0 ? Math.round((todayPnl / todayBaseline) * 10000) / 100 : 0;
 
     totalHoldingsValue += value;
     totalInvestedCost += cost;
-    dayChangeAmount += dayChange;
 
     return {
       symbol: item.symbol,
@@ -454,7 +507,9 @@ export function computePortfolioMetrics(portfolioState) {
       cost,
       unrealizedPnl: pnl,
       unrealizedPnlPercent: pnlPercent,
-      dayChange,
+      dayChange: todayPnl,
+      todayPnl,
+      todayPnlPercent,
       stockName: stock?.name || item.symbol,
       sector: stock?.sector || 'Other',
       sparkline: stock?.sparkline || [],
@@ -463,12 +518,45 @@ export function computePortfolioMetrics(portfolioState) {
 
   totalHoldingsValue = Math.round(totalHoldingsValue * 100) / 100;
   totalInvestedCost = Math.round(totalInvestedCost * 100) / 100;
-  dayChangeAmount = Math.round(dayChangeAmount * 100) / 100;
 
-  const totalPortfolioValue = Math.round((portfolio.cash + totalHoldingsValue) * 100) / 100;
+  const totalPortfolioValue = Math.round((cash + totalHoldingsValue) * 100) / 100;
   const unrealizedPnL = Math.round((totalHoldingsValue - totalInvestedCost) * 100) / 100;
   const unrealizedPnLPercent =
     totalInvestedCost > 0 ? Math.round((unrealizedPnL / totalInvestedCost) * 10000) / 100 : 0;
+
+  // Overall / Total P&L = Unrealized + Realized (relative to ₹10,00,000 initial capital)
+  const overallPnL = Math.round((unrealizedPnL + realizedPnL) * 100) / 100;
+  const overallPnLPercent =
+    INITIAL_CASH > 0 ? Math.round((overallPnL / INITIAL_CASH) * 10000) / 100 : 0;
+
+  // Reconstruct beginning-of-session portfolio value (baseline) by reversing today's IST trades
+  let startOfDayCash = cash;
+  const startOfDayQtyMap = new Map(holdings.map((h) => [h.symbol, h.qty]));
+  for (const tx of todaysTransactions) {
+    const txTotal = Number(tx.total) || 0;
+    const txQty = Number(tx.qty) || 0;
+    if (tx.type === 'BUY') {
+      startOfDayCash += txTotal;
+      startOfDayQtyMap.set(tx.symbol, (startOfDayQtyMap.get(tx.symbol) || 0) - txQty);
+    } else if (tx.type === 'SELL') {
+      startOfDayCash -= txTotal;
+      startOfDayQtyMap.set(tx.symbol, (startOfDayQtyMap.get(tx.symbol) || 0) + txQty);
+    }
+  }
+
+  let startOfDayHoldingsVal = 0;
+  for (const [sym, qty] of startOfDayQtyMap.entries()) {
+    if (qty <= 0) continue;
+    const stock = stockMap.get(sym);
+    const baselinePrice = stock?.previousClose ?? stock?.open ?? stock?.price ?? 0;
+    startOfDayHoldingsVal += qty * baselinePrice;
+  }
+
+  const sessionStartValue =
+    Math.round((Math.max(0, startOfDayCash) + startOfDayHoldingsVal) * 100) / 100;
+  const todayPnL = Math.round((totalPortfolioValue - sessionStartValue) * 100) / 100;
+  const todayPnLPercent =
+    sessionStartValue > 0 ? Math.round((todayPnL / sessionStartValue) * 10000) / 100 : 0;
 
   // Add allocation percentages to enriched holdings
   const holdingsWithAllocation = enrichedHoldings.map((h) => ({
@@ -479,29 +567,27 @@ export function computePortfolioMetrics(portfolioState) {
         : 0,
   }));
 
-  // Day change percent relative to previous day total value
-  const previousPortfolioValue = totalPortfolioValue - dayChangeAmount;
-  const dayChangePercent =
-    previousPortfolioValue > 0
-      ? Math.round((dayChangeAmount / previousPortfolioValue) * 10000) / 100
-      : 0;
-
   return {
-    cash: Math.round(portfolio.cash * 100) / 100,
+    cash,
     investedAmount: totalInvestedCost,
     holdingsValue: totalHoldingsValue,
     totalPortfolioValue,
-    totalPnL: unrealizedPnL, // backward compatibility
-    totalPnLPercent: unrealizedPnLPercent,
+    sessionStartValue,
+    todayPnL,
+    todayPnLPercent,
+    dayChangeAmount: todayPnL,
+    dayChangePercent: todayPnLPercent,
+    overallPnL,
+    overallPnLPercent,
+    totalPnL: overallPnL,
+    totalPnLPercent: overallPnLPercent,
     unrealizedPnL,
     unrealizedPnLPercent,
     realizedPnL,
-    dayChangeAmount,
-    dayChangePercent,
     holdings: holdingsWithAllocation,
     hasHoldings: holdingsWithAllocation.length > 0,
-    transactions: portfolio.transactions || [],
-    hasTransactions: (portfolio.transactions || []).length > 0,
+    transactions,
+    hasTransactions: transactions.length > 0,
     snapshots: portfolio.snapshots || [],
   };
 }
