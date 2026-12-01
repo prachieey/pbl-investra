@@ -40,6 +40,7 @@ import {
 import { generateQuickTake } from '../lib/quickTake.js';
 import { useWatchlist } from '../hooks/useWatchlist.js';
 import { usePortfolio } from '../hooks/usePortfolio.js';
+import { useAuth } from '../hooks/useAuth.js';
 
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
@@ -70,6 +71,7 @@ export function StockDetail() {
   const { symbol } = useParams();
   const { isStarred, toggle } = useWatchlist();
   const { metrics } = usePortfolio();
+  const { hasAccess, openLoginPrompt } = useAuth();
   const [range, setRange] = useState('1M'); // '1W' | '1M' | '3M'
 
   // Lookup stock case-insensitively and clone on live market updates so downstream memos recompute
@@ -228,7 +230,16 @@ export function StockDetail() {
               label={stock.isFallback ? 'Simulated fallback' : `Delayed snapshot · ${asOfDate}`}
             />
             <button
-              onClick={() => toggle(stock.symbol)}
+              onClick={() => {
+                if (!hasAccess) {
+                  openLoginPrompt({
+                    featureName: 'Personal Watchlist',
+                    redirectTo: `/discover/${stock.symbol}`,
+                  });
+                  return;
+                }
+                toggle(stock.symbol);
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all ${
                 starred
                   ? 'bg-[#F5B84B]/12 text-[#F5B84B] border-[#F5B84B]/30'
@@ -316,14 +327,30 @@ export function StockDetail() {
               )}
 
               <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
-                <Button
-                  to={`/trading?symbol=${stock.symbol}`}
-                  variant="primary"
-                  size="md"
-                  icon={TrendingUp}
-                >
-                  Trade this stock
-                </Button>
+                {hasAccess ? (
+                  <Button
+                    to={`/trading?symbol=${stock.symbol}`}
+                    variant="primary"
+                    size="md"
+                    icon={TrendingUp}
+                  >
+                    Trade this stock
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={() =>
+                      openLoginPrompt({
+                        featureName: `Buy / Sell ${stock.symbol}`,
+                        redirectTo: `/trading?symbol=${stock.symbol}`,
+                      })
+                    }
+                    variant="primary"
+                    size="md"
+                    icon={TrendingUp}
+                  >
+                    Trade this stock
+                  </Button>
+                )}
 
                 <Button
                   to={`/compare?add=${stock.symbol}`}

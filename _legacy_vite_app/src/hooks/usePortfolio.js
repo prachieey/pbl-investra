@@ -3,9 +3,9 @@ import {
   getPortfolio,
   subscribePortfolio,
   computePortfolioMetrics,
-  resetPortfolio as resetStorePortfolio,
-  buyStock as executeBuyStock,
-  sellStock as executeSellStock,
+  resetPortfolioAsync,
+  buyStockAsync,
+  sellStockAsync,
 } from '../lib/portfolioStore.js';
 import { subscribeMarketData } from '../lib/liveMarketStore.js';
 
@@ -15,6 +15,7 @@ import { subscribeMarketData } from '../lib/liveMarketStore.js';
 export function usePortfolio() {
   const [portfolio, setPortfolio] = useState(() => getPortfolio());
   const [metrics, setMetrics] = useState(() => computePortfolioMetrics(portfolio));
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     // Subscribe to store updates
@@ -35,24 +36,42 @@ export function usePortfolio() {
     };
   }, []);
 
-  const resetPortfolio = useCallback(() => {
-    const fresh = resetStorePortfolio();
-    setPortfolio(fresh);
-    setMetrics(computePortfolioMetrics(fresh));
-    return fresh;
+  const resetPortfolio = useCallback(async () => {
+    setIsSubmitting(true);
+    try {
+      const res = await resetPortfolioAsync();
+      if (res.ok && res.portfolio) {
+        setPortfolio(res.portfolio);
+        setMetrics(computePortfolioMetrics(res.portfolio));
+      }
+      return res;
+    } finally {
+      setIsSubmitting(false);
+    }
   }, []);
 
-  const buy = useCallback((symbol, qty) => {
-    return executeBuyStock(symbol, qty);
+  const buy = useCallback(async (symbol, qty) => {
+    setIsSubmitting(true);
+    try {
+      return await buyStockAsync(symbol, qty);
+    } finally {
+      setIsSubmitting(false);
+    }
   }, []);
 
-  const sell = useCallback((symbol, qty) => {
-    return executeSellStock(symbol, qty);
+  const sell = useCallback(async (symbol, qty) => {
+    setIsSubmitting(true);
+    try {
+      return await sellStockAsync(symbol, qty);
+    } finally {
+      setIsSubmitting(false);
+    }
   }, []);
 
   return {
     portfolio,
     metrics,
+    isSubmitting,
     resetPortfolio,
     buy,
     sell,

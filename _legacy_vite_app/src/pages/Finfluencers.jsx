@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Users, Calendar, Award } from 'lucide-react';
+import { Users, Calendar, Award, ShieldAlert } from 'lucide-react';
 
 import { DataTag } from '../components/ui/DataTag.jsx';
 import { ProfilesTab } from '../components/finfluencers/ProfilesTab.jsx';
 import { CallTrackerTab } from '../components/finfluencers/CallTrackerTab.jsx';
 import { MethodologyTab } from '../components/finfluencers/MethodologyTab.jsx';
+import { ClaimAnalyzerTab } from '../components/finfluencers/ClaimAnalyzerTab.jsx';
 import { ProfileModal } from '../components/finfluencers/ProfileModal.jsx';
 import { CallModal } from '../components/finfluencers/CallModal.jsx';
 import { addProfile, updateProfile } from '../lib/profileStore.js';
 import { addCall, updateCall } from '../lib/callStore.js';
+import { useAuth } from '../hooks/useAuth.js';
 
 export function Finfluencers() {
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTab = searchParams.get('tab') || 'profiles';
+  const { hasAccess, openLoginPrompt } = useAuth();
 
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileToEdit, setProfileToEdit] = useState(null);
@@ -28,17 +31,31 @@ export function Finfluencers() {
     setSearchParams({ tab: tabName });
   };
 
+  const guardUserSave = (featureLabel) => {
+    if (!hasAccess) {
+      openLoginPrompt({
+        featureName: featureLabel,
+        redirectTo: `/finfluencers?tab=${currentTab}`,
+      });
+      return false;
+    }
+    return true;
+  };
+
   const handleOpenAddProfile = () => {
+    if (!guardUserSave('Save Finfluencer Profile')) return;
     setProfileToEdit(null);
     setIsProfileModalOpen(true);
   };
 
   const handleOpenEditProfile = (profile) => {
+    if (!guardUserSave('Edit Finfluencer Profile')) return;
     setProfileToEdit(profile);
     setIsProfileModalOpen(true);
   };
 
   const handleSaveProfile = (data) => {
+    if (!guardUserSave('Save Finfluencer Profile')) return;
     if (profileToEdit) {
       updateProfile(profileToEdit.id, data);
     } else {
@@ -49,17 +66,20 @@ export function Finfluencers() {
   };
 
   const handleOpenAddCall = (profileId = null) => {
+    if (!guardUserSave('Record Tracked Call')) return;
     setCallToEdit(null);
     setPreselectedProfileId(profileId);
     setIsCallModalOpen(true);
   };
 
   const handleOpenEditCall = (call) => {
+    if (!guardUserSave('Edit Tracked Call')) return;
     setCallToEdit(call);
     setIsCallModalOpen(true);
   };
 
   const handleSaveCall = (data) => {
+    if (!guardUserSave('Record Tracked Call')) return;
     if (callToEdit) {
       updateCall(callToEdit.id, data);
     } else {
@@ -113,6 +133,18 @@ export function Finfluencers() {
         </button>
 
         <button
+          onClick={() => handleTabChange('analyzer')}
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
+            currentTab === 'analyzer'
+              ? 'bg-[#1558c9]/22 text-[#F2F5FB] border border-[#3C7BEA]/35 shadow-sm'
+              : 'text-[#A3ADC2] hover:text-[#F2F5FB] border border-transparent'
+          }`}
+        >
+          <ShieldAlert className={`w-3.5 h-3.5 ${currentTab === 'analyzer' ? 'text-[#6C9CF5]' : ''}`} strokeWidth={1.5} />
+          <span>Claim Analyzer</span>
+        </button>
+
+        <button
           onClick={() => handleTabChange('method')}
           className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
             currentTab === 'method'
@@ -143,6 +175,8 @@ export function Finfluencers() {
             onOpenEditModal={handleOpenEditCall}
           />
         )}
+
+        {currentTab === 'analyzer' && <ClaimAnalyzerTab />}
 
         {currentTab === 'method' && <MethodologyTab />}
       </div>

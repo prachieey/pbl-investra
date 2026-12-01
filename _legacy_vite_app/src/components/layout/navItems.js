@@ -4,6 +4,7 @@ import {
   GitCompareArrows,
   BrainCircuit,
   TrendingUp,
+  Star,
   Users,
 } from 'lucide-react';
 
@@ -19,8 +20,9 @@ export const NAV_SECTIONS = [
   {
     title: 'Practice & Alpha',
     items: [
-      { path: '/insights', label: 'Insights', icon: BrainCircuit },
       { path: '/trading', label: 'Paper Trading', icon: TrendingUp },
+      { path: '/watchlist', label: 'Watchlist', icon: Star },
+      { path: '/insights', label: 'Insights', icon: BrainCircuit },
     ],
   },
   {

@@ -21,10 +21,7 @@ export class ErrorBoundary extends React.Component {
 
   handleResetAndReload = () => {
     try {
-      localStorage.removeItem('investra_portfolio_v1');
-      localStorage.removeItem('investra_portfolio_v2');
-      localStorage.removeItem('investra_watchlist_v1');
-      localStorage.removeItem('investra_compare_v1');
+      localStorage.removeItem('investra_demo_workspace_v2');
     } catch {
       // ignore
     }

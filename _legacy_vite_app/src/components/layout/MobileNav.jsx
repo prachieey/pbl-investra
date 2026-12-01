@@ -4,8 +4,8 @@ import { NAV_ITEMS } from './navItems.js';
 
 export function MobileNav() {
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#030407]/95 backdrop-blur-2xl border-t border-white/[0.08] px-2 py-2 safe-area-pb">
-      <div className="flex items-center justify-around">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#030407]/95 backdrop-blur-2xl border-t border-white/[0.08] px-1.5 py-2 safe-area-pb">
+      <div className="flex items-center justify-around overflow-x-auto no-scrollbar">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           return (
@@ -14,7 +14,7 @@ export function MobileNav() {
               to={item.path}
               end={item.path === '/'}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center py-1 px-1.5 rounded-xl text-[9.5px] font-medium transition-all min-w-[44px] min-h-[44px] ${
+                `flex flex-col items-center justify-center py-1 px-1 rounded-xl text-[9px] font-medium transition-all min-w-[42px] min-h-[44px] ${
                   isActive
                     ? 'text-[#6C9CF5] font-semibold'
                     : 'text-[#A3ADC2] hover:text-[#F2F5FB]'

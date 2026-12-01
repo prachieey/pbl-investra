@@ -1,13 +1,20 @@
 import React from 'react';
-import { NavLink, Link } from 'react-router-dom';
-import { ShieldAlert, UserPlus, LogOut } from 'lucide-react';
+import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
+import { ShieldAlert, LogOut, LogIn, UserPlus } from 'lucide-react';
 import { NAV_SECTIONS } from './navItems.js';
-import { useDemoProfile } from '../../hooks/useDemoProfile.js';
-import { getProfileInitials } from '../../lib/demoProfileStore.js';
+import { useAuth } from '../../hooks/useAuth.js';
+import { getUserInitials } from '../../lib/userConstants.js';
 import Logo from '../ui/Logo.jsx';
 
 export function Sidebar() {
-  const { profile, hasProfile, openProfileModal, clearProfile } = useDemoProfile();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user, isDemo, hasAccess, logout } = useAuth();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/', { replace: true });
+  };
 
   return (
     <aside className="hidden md:flex flex-col w-20 lg:w-64 border-r border-white/[0.08] bg-[#030407]/92 backdrop-blur-2xl shrink-0 fixed top-0 left-0 h-screen z-30 transition-all duration-300">
@@ -64,45 +71,73 @@ export function Sidebar() {
         ))}
       </div>
 
-      {/* Local Profile & Compact Quiet Footer */}
+      {/* User Account / Demo Mode / Logged-out Footer */}
       <div className="p-3 lg:p-4 border-t border-white/[0.08] space-y-2.5">
-        {hasProfile && profile ? (
-          <div className="p-2 lg:p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-between group">
+        {hasAccess && user ? (
+          <div
+            className={`p-2 lg:p-2.5 rounded-xl bg-white/[0.03] border flex items-center justify-between group ${
+              isDemo ? 'border-[#F5B84B]/35' : 'border-white/[0.08]'
+            }`}
+          >
             <Link
               to="/profile"
               className="flex items-center gap-2.5 min-w-0"
-              title="View profile"
+              title={isDemo ? 'View Demo Mode details' : 'View account profile'}
             >
-              <div className="w-7 h-7 rounded-lg bg-[#1558c9]/20 border border-[#3C7BEA]/35 flex items-center justify-center font-mono font-medium text-[11px] text-[#6C9CF5] shrink-0">
-                {getProfileInitials(profile.name)}
+              <div
+                className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono font-medium text-[11px] shrink-0 ${
+                  isDemo
+                    ? 'bg-[#F5B84B]/20 border border-[#F5B84B]/40 text-[#F5B84B]'
+                    : 'bg-[#1558c9]/20 border border-[#3C7BEA]/35 text-[#6C9CF5]'
+                }`}
+              >
+                {isDemo ? 'DM' : getUserInitials(user.name)}
               </div>
               <div className="hidden lg:flex flex-col min-w-0">
                 <span className="text-xs font-medium text-[#F2F5FB] truncate hover:text-[#6C9CF5] transition-colors">
-                  {profile.name}
+                  {user.name}
                 </span>
-                <span className="text-[10px] text-[#6B7690] truncate font-mono">
-                  {profile.experienceLevel}
+                <span
+                  className={`text-[10px] truncate font-mono ${
+                    isDemo ? 'text-[#F5B84B] uppercase font-semibold' : 'text-[#6B7690]'
+                  }`}
+                >
+                  {isDemo ? 'Simulated Demo' : user.experienceLevel}
                 </span>
               </div>
             </Link>
 
             <button
-              onClick={clearProfile}
-              title="Reset profile"
-              aria-label="Reset profile"
-              className="hidden lg:flex p-1 rounded-lg text-[#6B7690] hover:text-[#FF5C70] hover:bg-[#FF5C70]/12 transition-colors"
+              type="button"
+              onClick={handleLogout}
+              title={isDemo ? 'Exit Demo Mode' : 'Log out'}
+              aria-label={isDemo ? 'Exit Demo Mode' : 'Log out'}
+              className="hidden lg:flex p-1.5 rounded-lg text-[#6B7690] hover:text-[#FF5C70] hover:bg-[#FF5C70]/12 transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
             </button>
           </div>
         ) : (
-          <button
-            onClick={() => openProfileModal('create')}
-            className="w-full p-2 rounded-xl bg-[#1558c9]/15 hover:bg-[#1558c9]/25 border border-[#3C7BEA]/30 text-[#6C9CF5] hover:text-[#F2F5FB] text-xs font-medium flex items-center justify-center lg:justify-start gap-2.5 transition-all group"
-          >
-            <UserPlus className="w-3.5 h-3.5 text-[#6C9CF5] shrink-0" strokeWidth={1.5} />
-            <span className="hidden lg:inline text-xs">Get started</span>
-          </button>
+          <div className="space-y-1.5">
+            <Link
+              to="/login"
+              state={{ from: `${location.pathname}${location.search}` }}
+              title="Sign In"
+              className="w-full p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[#F2F5FB] text-xs font-medium flex items-center justify-center lg:justify-start gap-2.5 transition-all"
+            >
+              <LogIn className="w-3.5 h-3.5 text-[#6C9CF5] shrink-0" strokeWidth={1.5} />
+              <span className="hidden lg:inline">Sign In</span>
+            </Link>
+            <Link
+              to="/signup"
+              state={{ from: `${location.pathname}${location.search}` }}
+              title="Create Account"
+              className="w-full p-2 rounded-xl bg-[#1558c9]/18 hover:bg-[#1558c9]/28 border border-[#3C7BEA]/35 text-[#6C9CF5] hover:text-[#F2F5FB] text-xs font-medium flex items-center justify-center lg:justify-start gap-2.5 transition-all"
+            >
+              <UserPlus className="w-3.5 h-3.5 text-[#d4ff24] shrink-0" strokeWidth={1.5} />
+              <span className="hidden lg:inline">Create Account</span>
+            </Link>
+          </div>
         )}
 
         {/* Quiet Educational Disclosure */}

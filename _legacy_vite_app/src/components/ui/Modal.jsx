@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export function Modal({
@@ -72,13 +73,13 @@ export function Modal({
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-center justify-center bg-[#030407]/85 backdrop-blur-md animate-fade-up"
+      className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-center justify-center bg-[#030407]/85 backdrop-blur-md animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -87,7 +88,7 @@ export function Modal({
     >
       <div
         ref={modalRef}
-        className={`w-full max-w-lg my-auto max-h-[calc(100vh-2rem)] glass-3 p-6 relative text-[#F2F5FB] flex flex-col overflow-hidden ${className}`}
+        className={`w-full max-w-lg my-auto max-h-[calc(100vh-2rem)] glass-3 p-6 relative text-[#F2F5FB] flex flex-col overflow-hidden animate-fade-up ${className}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-white/[0.08] mb-4 shrink-0">
@@ -115,7 +116,8 @@ export function Modal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

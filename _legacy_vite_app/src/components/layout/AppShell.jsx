@@ -3,7 +3,8 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar.jsx';
 import Topbar from './Topbar.jsx';
 import MobileNav from './MobileNav.jsx';
-import DemoProfileModal from '../profile/DemoProfileModal.jsx';
+import DemoModeBanner from '../auth/DemoModeBanner.jsx';
+import LoginRequiredModal from '../auth/LoginRequiredModal.jsx';
 import { startLiveMarketPolling } from '../../lib/liveMarketStore.js';
 
 export function AppShell() {
@@ -19,6 +20,7 @@ export function AppShell() {
 
       {/* Main View Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-screen relative z-10">
+        <DemoModeBanner />
         <Topbar />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-12 max-w-7xl w-full mx-auto animate-fade-up">
@@ -26,8 +28,8 @@ export function AppShell() {
         </main>
       </div>
 
-      {/* Global Demo Profile Modal */}
-      <DemoProfileModal />
+      {/* Global Login Required Modal for Protected Actions */}
+      <LoginRequiredModal />
 
       {/* Mobile Bottom Navigation */}
       <MobileNav />

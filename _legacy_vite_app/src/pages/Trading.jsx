@@ -11,7 +11,6 @@ import {
   History,
   Briefcase,
   ExternalLink,
-  User,
 } from 'lucide-react';
 import {
   PieChart,
@@ -23,9 +22,9 @@ import {
 
 import { STOCKS, isUsingMarketSnapshot } from '../data/stocks.js';
 import { usePortfolio } from '../hooks/usePortfolio.js';
-import { useDemoProfile } from '../hooks/useDemoProfile.js';
+import { useAuth } from '../hooks/useAuth.js';
 import { useMarketData } from '../hooks/useMarketData.js';
-import { getProfileInitials } from '../lib/demoProfileStore.js';
+import { getUserInitials } from '../lib/userConstants.js';
 import { hasSeenV2ResetNotice, dismissV2ResetNotice } from '../lib/portfolioStore.js';
 import { formatINR, formatPercent } from '../lib/format.js';
 
@@ -36,6 +35,7 @@ import StatTile from '../components/ui/StatTile.jsx';
 import Sparkline from '../components/ui/Sparkline.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import Toast from '../components/ui/Toast.jsx';
+import TradeJournalSection from '../components/trading/TradeJournalSection.jsx';
 
 const ALLOCATION_COLORS = [
   '#3C7BEA',
@@ -68,7 +68,7 @@ export function Trading() {
   const { version: marketVersion } = useMarketData();
   const [searchParams] = useSearchParams();
   const { metrics, buy, sell, resetPortfolio } = usePortfolio();
-  const { profile, hasProfile, openProfileModal } = useDemoProfile();
+  const { user, isDemo } = useAuth();
   const [showV2Notice, setShowV2Notice] = useState(() => !hasSeenV2ResetNotice());
 
   const handleDismissNotice = () => {
@@ -208,16 +208,18 @@ export function Trading() {
   };
 
   // Execute trade after confirmation
-  const handleConfirmOrder = () => {
+  const handleConfirmOrder = async () => {
     setIsConfirmOpen(false);
     if (!orderValidation.valid) return;
 
     if (orderType === 'BUY') {
-      const res = buy(currentStock.symbol, numQuantity);
+      const res = await buy(currentStock.symbol, numQuantity);
       if (res.ok) {
+        const execPrice = res.transaction?.price ?? currentStock.price;
+        const execTotal = res.transaction?.total ?? estimatedTotal;
         setToast({
           type: 'success',
-          message: `Bought ${numQuantity} ${currentStock.symbol} at ${formatINR(currentStock.price, true)} (Total: ${formatINR(estimatedTotal)})`,
+          message: `Bought ${numQuantity} ${currentStock.symbol} at ${formatINR(execPrice, true)} (Total: ${formatINR(execTotal)})`,
         });
         setQuantityInput('');
       } else {
@@ -227,13 +229,14 @@ export function Trading() {
         });
       }
     } else {
-      const res = sell(currentStock.symbol, numQuantity);
+      const res = await sell(currentStock.symbol, numQuantity);
       if (res.ok) {
+        const execPrice = res.transaction?.price ?? currentStock.price;
         const pnl = res.transaction?.realizedPnl || 0;
         const pnlText = pnl >= 0 ? `+${formatINR(pnl)}` : `-${formatINR(Math.abs(pnl))}`;
         setToast({
           type: 'success',
-          message: `Sold ${numQuantity} ${currentStock.symbol} at ${formatINR(currentStock.price, true)} (Realized P&L: ${pnlText})`,
+          message: `Sold ${numQuantity} ${currentStock.symbol} at ${formatINR(execPrice, true)} (Realized P&L: ${pnlText})`,
         });
         setQuantityInput('');
       } else {
@@ -246,9 +249,16 @@ export function Trading() {
   };
 
   // Handle Reset Portfolio Execution
-  const handleConfirmReset = () => {
+  const handleConfirmReset = async () => {
     setIsResetOpen(false);
-    resetPortfolio();
+    const res = await resetPortfolio();
+    if (res && res.ok === false) {
+      setToast({
+        type: 'error',
+        message: res.error || 'Failed to reset portfolio.',
+      });
+      return;
+    }
     setQuantityInput('');
     setToast({
       type: 'info',
@@ -323,27 +333,37 @@ export function Trading() {
         </div>
 
         <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
-          {hasProfile && profile ? (
+          {user && (
             <Link
               to="/profile"
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl glass-1 border border-white/[0.08] hover:border-[#3C7BEA]/40 text-xs transition-colors"
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl glass-1 border text-xs transition-colors ${
+                isDemo
+                  ? 'border-[#F5B84B]/40 hover:border-[#F5B84B]/65'
+                  : 'border-white/[0.08] hover:border-[#3C7BEA]/40'
+              }`}
             >
-              <div className="w-5 h-5 rounded-md bg-[#1558c9]/20 border border-[#3C7BEA]/35 flex items-center justify-center font-mono font-semibold text-[10px] text-[#6C9CF5] shrink-0">
-                {getProfileInitials(profile.name)}
+              <div
+                className={`w-5 h-5 rounded-md flex items-center justify-center font-mono font-semibold text-[10px] shrink-0 ${
+                  isDemo
+                    ? 'bg-[#F5B84B]/20 border border-[#F5B84B]/40 text-[#F5B84B]'
+                    : 'bg-[#1558c9]/20 border border-[#3C7BEA]/35 text-[#6C9CF5]'
+                }`}
+              >
+                {isDemo ? 'DM' : getUserInitials(user.name)}
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="font-medium text-[#F2F5FB] truncate max-w-[120px]">{profile.name}</span>
-                <span className="text-[10px] text-[#6C9CF5] font-mono hidden sm:inline">({profile.experienceLevel})</span>
+                <span className="font-medium text-[#F2F5FB] truncate max-w-[120px]">
+                  {user.name}
+                </span>
+                <span
+                  className={`text-[10px] font-mono hidden sm:inline ${
+                    isDemo ? 'text-[#F5B84B] uppercase font-semibold' : 'text-[#6C9CF5]'
+                  }`}
+                >
+                  ({isDemo ? 'Demo Mode' : user.experienceLevel})
+                </span>
               </div>
             </Link>
-          ) : (
-            <button
-              onClick={() => openProfileModal('create')}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-1 hover:border-[#3C7BEA]/45 text-xs text-[#A3ADC2] hover:text-[#F2F5FB] transition-colors"
-            >
-              <User className="w-3.5 h-3.5 text-[#6C9CF5]" strokeWidth={1.5} />
-              <span>Get started</span>
-            </button>
           )}
 
           <Button
@@ -944,6 +964,9 @@ export function Trading() {
               </div>
             )}
           </Card>
+
+          {/* D. PERSONAL TRADE JOURNAL SECTION */}
+          <TradeJournalSection />
         </div>
       </div>
 

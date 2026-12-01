@@ -16,6 +16,7 @@ import { formatINR, formatPercent } from '../lib/format.js';
 import { filterAndSortStocks, get52WeekPosition } from '../lib/stockUtils.js';
 import { useWatchlist } from '../hooks/useWatchlist.js';
 import { useMarketData } from '../hooks/useMarketData.js';
+import { useAuth } from '../hooks/useAuth.js';
 
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
@@ -38,6 +39,18 @@ export function Discover() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { watchlist, toggle, isStarred } = useWatchlist();
   const { version: marketVersion } = useMarketData();
+  const { hasAccess, openLoginPrompt } = useAuth();
+
+  const handleWatchlistToggle = (symbol) => {
+    if (!hasAccess) {
+      openLoginPrompt({
+        featureName: 'Personal Watchlist',
+        redirectTo: `/discover${searchParams.toString() ? `?${searchParams.toString()}` : ''}`,
+      });
+      return;
+    }
+    toggle(symbol);
+  };
 
   const searchQuery = searchParams.get('q') || '';
   const selectedSector = searchParams.get('sector') || 'All';
@@ -128,7 +141,16 @@ export function Discover() {
 
             {/* Watchlist Filter Chip */}
             <button
-              onClick={() => updateParam('watchlist', !watchlistOnly)}
+              onClick={() => {
+                if (!hasAccess) {
+                  openLoginPrompt({
+                    featureName: 'Personal Watchlist',
+                    redirectTo: '/discover?watchlist=true',
+                  });
+                  return;
+                }
+                updateParam('watchlist', !watchlistOnly);
+              }}
               className={`px-3 py-2 rounded-xl text-xs font-sans font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 watchlistOnly
                   ? 'bg-[#F5B84B]/12 text-[#F5B84B] border border-[#F5B84B]/30'
@@ -141,7 +163,7 @@ export function Discover() {
                 }`}
                 strokeWidth={1.5}
               />
-              <span>Watchlist ({watchlist.length})</span>
+              <span>Watchlist{hasAccess ? ` (${watchlist.length})` : ''}</span>
             </button>
 
             {/* View Mode Toggle */}
@@ -276,7 +298,7 @@ export function Discover() {
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            toggle(stock.symbol);
+                            handleWatchlistToggle(stock.symbol);
                           }}
                           className="p-1 rounded-lg text-[#6B7690] hover:text-[#F5B84B] hover:bg-white/[0.04] transition-all"
                           title={starred ? 'Remove from watchlist' : 'Add to watchlist'}
@@ -378,7 +400,7 @@ export function Discover() {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
-                          onClick={() => toggle(stock.symbol)}
+                          onClick={() => handleWatchlistToggle(stock.symbol)}
                           className="p-1 rounded text-[#6B7690] hover:text-[#F5B84B] transition-colors"
                           title={starred ? 'Remove star' : 'Star stock'}
                           aria-label={`Star ${stock.symbol}`}

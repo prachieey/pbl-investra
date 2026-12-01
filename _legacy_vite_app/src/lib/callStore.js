@@ -12,8 +12,10 @@
 import { evaluateCall, validateCallPrices } from './callEvaluator.js';
 import { getProfiles, addProfile, isValidHttpUrl } from './profileStore.js';
 import { STOCKS } from '../data/stocks.js';
-
-const STORAGE_KEY = 'investra_calls_v1';
+import {
+  getActiveFinfluencerCalls,
+  setActiveFinfluencerCalls,
+} from './workspaceManager.js';
 
 /**
  * Validates a call object against required schema and price constraints.
@@ -57,86 +59,58 @@ export function validateCallData(call) {
 }
 
 /**
- * Safely loads calls from localStorage with corrupt-data recovery.
- * Also checks and executes migration if any old calls lack profileId.
+ * Safely loads calls from active isolated workspace (MongoDB for real users, demo store for Demo Mode).
  */
 export function getCalls() {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return [];
-  }
+  const parsed = getActiveFinfluencerCalls();
+  if (!Array.isArray(parsed)) return [];
 
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
+  let needsSave = false;
+  const migratedCalls = [];
+  const profiles = getProfiles();
 
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      console.warn('[CallStore] Corrupt data detected (not array), recovering with empty list.');
-      return [];
-    }
+  for (const c of parsed) {
+    if (!c || typeof c !== 'object') continue;
 
-    let needsSave = false;
-    const migratedCalls = [];
-    const profiles = getProfiles();
-
-    for (const c of parsed) {
-      if (!c || typeof c !== 'object') continue;
-
-      // Migration: if call lacks profileId but has a legacy free-text source or author
-      if (!c.profileId && (c.source || c.author || c.finfluencerName)) {
-        const legacyName = (c.source || c.author || c.finfluencerName || 'Migrated Creator').trim();
-        let matched = profiles.find((p) => p.displayName.toLowerCase() === legacyName.toLowerCase());
-        if (!matched) {
-          const res = addProfile({
-            displayName: legacyName,
-            platform: 'Other',
-            profileUrl: c.sourceUrl || 'https://example.com',
-            sebiStatus: 'Not checked',
-            notes: 'Auto-migrated from legacy call tracker source',
-          });
-          if (res.ok) {
-            matched = res.profile;
-          }
-        }
-
-        if (matched) {
-          c.profileId = matched.id;
-          needsSave = true;
+    if (!c.profileId && (c.source || c.author || c.finfluencerName)) {
+      const legacyName = (c.source || c.author || c.finfluencerName || 'Migrated Creator').trim();
+      let matched = profiles.find((p) => p.displayName.toLowerCase() === legacyName.toLowerCase());
+      if (!matched) {
+        const res = addProfile({
+          displayName: legacyName,
+          platform: 'Other',
+          profileUrl: c.sourceUrl || 'https://example.com',
+          sebiStatus: 'Not checked',
+          notes: 'Auto-migrated from legacy call tracker source',
+        });
+        if (res.ok) {
+          matched = res.profile;
         }
       }
 
-      if (c.id && c.symbol) {
-        migratedCalls.push(c);
+      if (matched) {
+        c.profileId = matched.id;
+        needsSave = true;
       }
     }
 
-    if (needsSave) {
-      saveCalls(migratedCalls);
+    if (c.id && c.symbol) {
+      migratedCalls.push(c);
     }
-
-    return migratedCalls;
-  } catch (err) {
-    console.warn('[CallStore] Failed to read calls from localStorage:', err.message);
-    return [];
   }
+
+  if (needsSave) {
+    saveCalls(migratedCalls);
+  }
+
+  return migratedCalls;
 }
 
 /**
- * Safely saves calls to localStorage.
+ * Safely saves calls to active isolated workspace.
  */
 export function saveCalls(calls) {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return false;
-  }
-
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(calls));
-    window.dispatchEvent(new CustomEvent('investra_calls_updated', { detail: { count: calls.length } }));
-    return true;
-  } catch (err) {
-    console.error('[CallStore] Failed to save calls:', err.message);
-    return false;
-  }
+  return setActiveFinfluencerCalls(calls);
 }
 
 /**

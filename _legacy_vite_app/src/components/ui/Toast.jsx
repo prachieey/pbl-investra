@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, AlertCircle, X, Info } from 'lucide-react';
 
 export function Toast({
@@ -16,12 +17,12 @@ export function Toast({
     return () => clearTimeout(timer);
   }, [duration, onClose]);
 
-  if (!message) return null;
+  if (!message || typeof document === 'undefined') return null;
 
   const isSuccess = type === 'success';
   const isError = type === 'error';
 
-  return (
+  return createPortal(
     <div
       role="status"
       aria-live="polite"
@@ -56,7 +57,8 @@ export function Toast({
           <X className="w-3.5 h-3.5" strokeWidth={1.5} />
         </button>
       )}
-    </div>
+    </div>,
+    document.body
   );
 }
 

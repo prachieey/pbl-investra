@@ -42,9 +42,11 @@ import {
 import { calculateCallStats } from '../lib/callEvaluator.js';
 import { STOCKS, marketDataMeta } from '../data/stocks.js';
 import { formatINR, formatPercent } from '../lib/format.js';
+import { useAuth } from '../hooks/useAuth.js';
 
 export function ProfileDetail() {
   const { id } = useParams();
+  const { hasAccess, openLoginPrompt } = useAuth();
   const [profiles, setProfiles] = useState(() => getProfiles());
   const [calls, setCalls] = useState(() => (id ? getEvaluatedCallsByProfileId(id, STOCKS) : []));
   const [isAddCallModalOpen, setIsAddCallModalOpen] = useState(false);
@@ -142,7 +144,16 @@ export function ProfileDetail() {
         </Link>
 
         <Button
-          onClick={() => setIsAddCallModalOpen(true)}
+          onClick={() => {
+            if (!hasAccess) {
+              openLoginPrompt({
+                featureName: 'Record Tracked Call',
+                redirectTo: `/finfluencers/profile/${id}`,
+              });
+              return;
+            }
+            setIsAddCallModalOpen(true);
+          }}
           variant="primary"
           size="sm"
           icon={Plus}

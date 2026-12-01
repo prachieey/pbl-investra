@@ -7,15 +7,18 @@ import {
   ChevronDown,
   LogOut,
   User,
-  Edit3,
   RefreshCw,
   X,
+  FlaskConical,
+  LogIn,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import { STOCKS } from '../../data/stocks.js';
 import { usePortfolio } from '../../hooks/usePortfolio.js';
-import { useDemoProfile } from '../../hooks/useDemoProfile.js';
+import { useAuth } from '../../hooks/useAuth.js';
 import { useMarketData } from '../../hooks/useMarketData.js';
-import { getProfileInitials } from '../../lib/demoProfileStore.js';
+import { getUserInitials } from '../../lib/userConstants.js';
 import { formatINR, formatPercent } from '../../lib/format.js';
 import DataTag from '../ui/DataTag.jsx';
 import DataStatusModal from '../ui/DataStatusModal.jsx';
@@ -26,6 +29,7 @@ const SHORT_TITLES = {
   '/compare': 'Compare',
   '/insights': 'Insights',
   '/trading': 'Paper Trading',
+  '/watchlist': 'Watchlist',
   '/finfluencers': 'Finfluencers',
   '/profile': 'Profile',
 };
@@ -44,7 +48,7 @@ export function Topbar() {
   const mobileSearchInputRef = useRef(null);
 
   const { metrics } = usePortfolio();
-  const { profile, hasProfile, openProfileModal, clearProfile } = useDemoProfile();
+  const { user, isDemo, hasAccess, logout } = useAuth();
   const { isRefreshing, refresh, version: marketVersion } = useMarketData();
 
   const searchMatches = useMemo(() => {
@@ -147,9 +151,10 @@ export function Topbar() {
     }
   };
 
-  const handleClearProfile = () => {
+  const handleLogout = async () => {
     setIsMenuOpen(false);
-    clearProfile();
+    await logout();
+    navigate('/', { replace: true });
   };
 
   return (
@@ -232,7 +237,7 @@ export function Topbar() {
         )}
       </div>
 
-      {/* Right: Mobile Search Trigger, Data Status Chip, Wallet Chip, and Demo Profile Menu */}
+      {/* Right: Mobile Search Trigger, Data Status Chip, Wallet (only when logged in / demo), and Auth Controls */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         {/* Mobile Search Button */}
         <button
@@ -250,6 +255,7 @@ export function Topbar() {
             <Search className="w-4 h-4" strokeWidth={1.5} />
           )}
         </button>
+
         {/* Compact Data Status Chip + 1-Click Refresh */}
         <div className="hidden sm:flex items-center gap-1.5">
           <div
@@ -274,110 +280,161 @@ export function Topbar() {
           </button>
         </div>
 
-        {/* Wallet Balance Chip in JetBrains Mono */}
-        <div
-          className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/[0.035] border border-white/[0.08] text-xs"
-          title="Simulated Paper Trading Capital"
-        >
-          <Wallet className="w-3.5 h-3.5 text-[#6C9CF5]" strokeWidth={1.5} />
-          <div className="flex items-baseline gap-1.5">
-            <span className="hidden xl:inline text-[10px] text-[#6B7690] font-mono uppercase tracking-wider">
-              Cash:
-            </span>
-            <span className="font-mono text-xs font-medium text-[#F2F5FB] tabular-nums">
-              {formatINR(metrics.cash)}
-            </span>
-          </div>
-        </div>
-
-        {/* Profile Avatar + Dropdown OR "Get started" Button */}
-        {hasProfile && profile ? (
-          <div className="relative" ref={menuRef}>
-            <button
-              onClick={() => setIsMenuOpen((prev) => !prev)}
-              className="flex items-center gap-2 p-1 sm:px-2.5 sm:py-1 rounded-xl bg-white/[0.035] hover:bg-white/[0.06] border border-white/[0.08] hover:border-[#3C7BEA]/40 transition-all text-left group"
-              aria-expanded={isMenuOpen}
-              aria-haspopup="true"
-              aria-label="Profile menu"
+        {hasAccess && user ? (
+          <>
+            {/* Wallet Balance Chip (shown only when authenticated or in Demo Mode) */}
+            <Link
+              to="/trading"
+              className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/[0.035] hover:bg-white/[0.06] border border-white/[0.08] text-xs transition-colors"
+              title={isDemo ? 'Simulated Demo Virtual Cash' : 'Your Virtual Paper Trading Cash'}
             >
-              <div className="w-6 h-6 rounded-lg bg-[#1558c9]/20 border border-[#3C7BEA]/35 flex items-center justify-center font-mono font-semibold text-[10px] text-[#6C9CF5] shrink-0">
-                {getProfileInitials(profile.name)}
-              </div>
-              <div className="hidden lg:flex flex-col">
-                <span className="text-xs font-medium text-[#F2F5FB] leading-tight max-w-[100px] truncate">
-                  {profile.name}
+              <Wallet className="w-3.5 h-3.5 text-[#6C9CF5]" strokeWidth={1.5} />
+              <div className="flex items-baseline gap-1.5">
+                <span className="hidden xl:inline text-[10px] text-[#6B7690] font-mono uppercase tracking-wider">
+                  {isDemo ? 'Demo Cash:' : 'Cash:'}
                 </span>
-                <span className="text-[9px] text-[#6C9CF5] font-mono leading-none truncate">
-                  {profile.experienceLevel}
+                <span className="font-mono text-xs font-medium text-[#F2F5FB] tabular-nums">
+                  {formatINR(metrics.cash)}
                 </span>
               </div>
-              <ChevronDown className="w-3 h-3 text-[#6B7690] group-hover:text-[#F2F5FB] transition-transform" />
-            </button>
+            </Link>
 
-            {isMenuOpen && (
-              <div className="glass-3 absolute right-0 mt-2 w-60 p-2.5 z-50 space-y-2 animate-fade-up">
-                {/* Profile Summary */}
-                <div className="p-3 rounded-xl bg-[#080B12]/90 border border-white/[0.08] space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-sans font-medium text-xs text-[#F2F5FB] truncate">
-                      {profile.name}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-[#1558c9]/20 text-[#6C9CF5] border border-[#3C7BEA]/30 shrink-0">
-                      {profile.experienceLevel}
-                    </span>
+            {/* User / Demo Account Menu */}
+            <div className="relative" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen((prev) => !prev)}
+                className={`flex items-center gap-2 p-1 sm:px-2.5 sm:py-1 rounded-xl bg-white/[0.035] hover:bg-white/[0.06] border transition-all text-left group ${
+                  isDemo
+                    ? 'border-[#F5B84B]/40 hover:border-[#F5B84B]/65'
+                    : 'border-white/[0.08] hover:border-[#3C7BEA]/40'
+                }`}
+                aria-expanded={isMenuOpen}
+                aria-haspopup="true"
+                aria-label="Account menu"
+              >
+                <div
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-semibold text-[10px] shrink-0 ${
+                    isDemo
+                      ? 'bg-[#F5B84B]/20 border border-[#F5B84B]/40 text-[#F5B84B]'
+                      : 'bg-[#1558c9]/20 border border-[#3C7BEA]/35 text-[#6C9CF5]'
+                  }`}
+                >
+                  {isDemo ? 'DM' : getUserInitials(user.name)}
+                </div>
+                <div className="hidden lg:flex flex-col">
+                  <span className="text-xs font-medium text-[#F2F5FB] leading-tight max-w-[110px] truncate">
+                    {user.name}
+                  </span>
+                  <span
+                    className={`text-[9px] font-mono leading-none truncate ${
+                      isDemo ? 'text-[#F5B84B] uppercase font-semibold' : 'text-[#6C9CF5]'
+                    }`}
+                  >
+                    {isDemo ? 'Simulated Demo' : user.experienceLevel}
+                  </span>
+                </div>
+                <ChevronDown className="w-3 h-3 text-[#6B7690] group-hover:text-[#F2F5FB] transition-transform" />
+              </button>
+
+              {isMenuOpen && (
+                <div className="glass-3 absolute right-0 mt-2 w-64 p-2.5 z-50 space-y-2 animate-fade-up">
+                  {/* Account Summary */}
+                  <div className="p-3 rounded-xl bg-[#080B12]/90 border border-white/[0.08] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-sans font-medium text-xs text-[#F2F5FB] truncate">
+                        {user.name}
+                      </span>
+                      {isDemo ? (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold uppercase bg-[#F5B84B]/20 text-[#F5B84B] border border-[#F5B84B]/35 shrink-0">
+                          <FlaskConical className="w-2.5 h-2.5" />
+                          <span>Demo</span>
+                        </span>
+                      ) : user.isEmailVerified ? (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-[#d4ff24]/15 text-[#d4ff24] border border-[#d4ff24]/30 shrink-0">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          <span>Verified</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-[#F5B84B]/15 text-[#F5B84B] border border-[#F5B84B]/30 shrink-0">
+                          <AlertTriangle className="w-2.5 h-2.5" />
+                          <span>Unverified</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-[#A3ADC2] font-mono truncate">{user.email}</p>
                   </div>
-                  <p className="text-[10px] text-[#A3ADC2] font-mono truncate">
-                    {profile.email}
-                  </p>
-                </div>
 
-                {/* Actions */}
-                <div className="space-y-0.5">
-                  <Link
-                    to="/profile"
-                    onClick={() => setIsMenuOpen(false)}
-                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#A3ADC2] hover:text-[#F2F5FB] hover:bg-white/[0.05] transition-colors font-sans"
-                  >
-                    <User className="w-3.5 h-3.5 text-[#6C9CF5]" strokeWidth={1.5} />
-                    <span>Profile</span>
-                  </Link>
+                  {/* Menu Actions */}
+                  <div className="space-y-0.5">
+                    <Link
+                      to="/profile"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#A3ADC2] hover:text-[#F2F5FB] hover:bg-white/[0.05] transition-colors font-sans"
+                    >
+                      <User className="w-3.5 h-3.5 text-[#6C9CF5]" strokeWidth={1.5} />
+                      <span>{isDemo ? 'Demo Account Info' : 'Profile & Settings'}</span>
+                    </Link>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      openProfileModal('edit');
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#A3ADC2] hover:text-[#F2F5FB] hover:bg-white/[0.05] transition-colors font-sans text-left"
-                  >
-                    <Edit3 className="w-3.5 h-3.5 text-[#6C9CF5]" strokeWidth={1.5} />
-                    <span>Edit profile</span>
-                  </button>
-                </div>
+                    {isDemo && (
+                      <>
+                        <Link
+                          to="/signup"
+                          onClick={() => setIsMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#d4ff24] hover:bg-[#d4ff24]/10 transition-colors font-sans font-medium"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" strokeWidth={1.5} />
+                          <span>Create Account</span>
+                        </Link>
+                        <Link
+                          to="/login"
+                          onClick={() => setIsMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#A3ADC2] hover:text-[#F2F5FB] hover:bg-white/[0.05] transition-colors font-sans"
+                        >
+                          <LogIn className="w-3.5 h-3.5 text-[#6C9CF5]" strokeWidth={1.5} />
+                          <span>Sign In</span>
+                        </Link>
+                      </>
+                    )}
+                  </div>
 
-                {/* Reset Profile */}
-                <div className="pt-1.5 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={handleClearProfile}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-sans text-[#FF5C70] hover:bg-[#FF5C70]/12 transition-colors"
-                  >
-                    <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    <span>Reset profile</span>
-                  </button>
+                  {/* Logout / Exit Demo */}
+                  <div className="pt-1.5 border-t border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-sans text-[#FF5C70] hover:bg-[#FF5C70]/12 transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      <span>{isDemo ? 'Exit Demo Mode' : 'Log out'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          </>
         ) : (
-          <button
-            type="button"
-            onClick={() => openProfileModal('create')}
-            className="px-3.5 py-1.5 rounded-xl bg-[#d4ff24] hover:bg-[#E3FF6B] active:bg-[#9CC20E] text-[#030407] text-xs font-sans font-semibold flex items-center gap-1.5 transition-all shadow-[0_2px_12px_rgba(212,255,36,0.22)] whitespace-nowrap"
-          >
-            <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span>Get started</span>
-          </button>
+          /* Logged-out Auth Controls (No fake wallet or fake session) */
+          <div className="flex items-center gap-2">
+            <Link
+              to="/login"
+              state={{ from: `${location.pathname}${location.search}` }}
+              className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-medium text-[#F2F5FB] inline-flex items-center gap-1.5 transition-all"
+            >
+              <LogIn className="w-3.5 h-3.5 text-[#6C9CF5]" strokeWidth={1.5} />
+              <span>Sign In</span>
+            </Link>
+
+            <Link
+              to="/signup"
+              state={{ from: `${location.pathname}${location.search}` }}
+              className="px-3.5 py-1.5 rounded-xl bg-[#d4ff24] hover:bg-[#E3FF6B] active:bg-[#9CC20E] text-[#030407] text-xs font-semibold inline-flex items-center gap-1.5 shadow-[0_2px_12px_rgba(212,255,36,0.22)] transition-all whitespace-nowrap"
+            >
+              <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span className="hidden sm:inline">Create Account</span>
+              <span className="sm:hidden">Sign Up</span>
+            </Link>
+          </div>
         )}
       </div>
 

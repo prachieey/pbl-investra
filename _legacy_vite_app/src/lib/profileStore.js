@@ -9,7 +9,10 @@
  * - Enforces strict schema and validation.
  */
 
-const STORAGE_KEY = 'investra_profiles_v1';
+import {
+  getActiveFinfluencerProfiles,
+  setActiveFinfluencerProfiles,
+} from './workspaceManager.js';
 
 export const PLATFORMS = ['YouTube', 'X', 'Instagram', 'Telegram', 'Other'];
 export const SPECIALTIES = ['Intraday', 'Swing', 'Long-term', 'Options', 'Mixed', 'Unknown'];
@@ -88,49 +91,19 @@ export function validateProfile(profile) {
 }
 
 /**
- * Safely loads profiles from localStorage.
- * If data is missing, corrupted, or invalid, safely recovers with [] and never throws.
+ * Safely loads profiles from active isolated workspace (MongoDB for real users, demo store for Demo Mode).
  */
 export function getProfiles() {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return [];
-  }
-
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      console.warn('[ProfileStore] Corrupt data detected (not an array), recovering with empty list.');
-      return [];
-    }
-
-    // Filter valid profiles
-    return parsed.filter((p) => p && typeof p === 'object' && p.id && p.displayName);
-  } catch (err) {
-    console.warn('[ProfileStore] Failed to read profiles from localStorage:', err.message);
-    return [];
-  }
+  const list = getActiveFinfluencerProfiles();
+  if (!Array.isArray(list)) return [];
+  return list.filter((p) => p && typeof p === 'object' && p.id && p.displayName);
 }
 
 /**
- * Safely writes profiles array to localStorage.
+ * Safely writes profiles array to active isolated workspace.
  */
 export function saveProfiles(profiles) {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return false;
-  }
-
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(profiles));
-    // Dispatch custom event for cross-component sync
-    window.dispatchEvent(new CustomEvent('investra_profiles_updated', { detail: { count: profiles.length } }));
-    return true;
-  } catch (err) {
-    console.error('[ProfileStore] Failed to save profiles:', err.message);
-    return false;
-  }
+  return setActiveFinfluencerProfiles(profiles);
 }
 
 /**

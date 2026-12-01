@@ -34,8 +34,10 @@ import {
 import { getEvaluatedCallsByProfileId } from '../../lib/callStore.js';
 import { calculateCallStats } from '../../lib/callEvaluator.js';
 import { marketDataMeta } from '../../data/stocks.js';
+import { useAuth } from '../../hooks/useAuth.js';
 
 export function ProfilesTab({ onOpenAddModal, onOpenEditModal }) {
+  const { hasAccess, openLoginPrompt } = useAuth();
   const [profiles, setProfiles] = useState(() => getProfiles());
   const [searchQuery, setSearchQuery] = useState('');
   const [platformFilter, setPlatformFilter] = useState('ALL');
@@ -331,6 +333,13 @@ export function ProfilesTab({ onOpenAddModal, onOpenEditModal }) {
 
           <button
             onClick={() => {
+              if (!hasAccess) {
+                openLoginPrompt({
+                  featureName: 'Import Finfluencer Profiles',
+                  redirectTo: '/finfluencers?tab=profiles',
+                });
+                return;
+              }
               setImportModalOpen(true);
               setImportError(null);
               setImportSuccess(null);

@@ -28,8 +28,10 @@ import { getProfiles, getProfileDisplayName } from '../../lib/profileStore.js';
 import { calculateCallStats } from '../../lib/callEvaluator.js';
 import { STOCKS, marketDataMeta } from '../../data/stocks.js';
 import { formatINR, formatPercent } from '../../lib/format.js';
+import { useAuth } from '../../hooks/useAuth.js';
 
 export function CallTrackerTab({ onOpenAddModal, onOpenEditModal }) {
+  const { hasAccess, openLoginPrompt } = useAuth();
   const [profiles, setProfiles] = useState(() => getProfiles());
   const [evaluatedCalls, setEvaluatedCalls] = useState(() => getAllEvaluatedCalls(STOCKS));
   const [searchQuery, setSearchQuery] = useState('');
@@ -235,6 +237,13 @@ export function CallTrackerTab({ onOpenAddModal, onOpenEditModal }) {
 
           <button
             onClick={() => {
+              if (!hasAccess) {
+                openLoginPrompt({
+                  featureName: 'Import Tracked Calls',
+                  redirectTo: '/finfluencers?tab=tracker',
+                });
+                return;
+              }
               setImportModalOpen(true);
               setImportError(null);
               setImportSuccess(null);

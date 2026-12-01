@@ -27,10 +27,10 @@ import { INDICES } from '../data/indices.js';
 import { NEWS_HEADLINES } from '../data/news.js';
 import { analyzeAll, marketMood, summarizeBySymbol } from '../lib/sentiment.js';
 import { usePortfolio } from '../hooks/usePortfolio.js';
-import { useDemoProfile } from '../hooks/useDemoProfile.js';
+import { useAuth } from '../hooks/useAuth.js';
 import { useMarketData } from '../hooks/useMarketData.js';
 import { useCountUp } from '../hooks/useCountUp.js';
-import { getDashboardTip } from '../lib/demoProfileStore.js';
+import { getDashboardTip } from '../lib/userConstants.js';
 import { formatINR, formatPercent, compactNumber } from '../lib/format.js';
 
 import Card from '../components/ui/Card.jsx';
@@ -95,9 +95,9 @@ const SECTOR_COLORS = [
 
 export function Dashboard() {
   const { metrics } = usePortfolio();
-  const { profile } = useDemoProfile();
+  const { user, isDemo, hasAccess, enterDemoMode, openLoginPrompt } = useAuth();
   const { version: marketVersion } = useMarketData();
-  const profileTip = profile ? getDashboardTip(profile.experienceLevel) : null;
+  const profileTip = user ? getDashboardTip(user.experienceLevel) : null;
   const animatedPortfolioValue = useCountUp(metrics.totalPortfolioValue, 900);
 
   const [trajectoryView, setTrajectoryView] = useState('auto'); // 'auto' | 'mtm' | 'ledger' | 'benchmark'
@@ -293,129 +293,213 @@ export function Dashboard() {
 
   return (
     <div className="space-y-10">
-      {/* Tailored One-Line Welcome Tip (only shown when user has created a demo profile) */}
-      {profile && profileTip && (
+      {/* Tailored One-Line Welcome Tip */}
+      {user && profileTip && (
         <div className="px-4 py-3 rounded-xl glass-1 border-l-2 border-l-[#3C7BEA] flex items-center justify-between gap-3 flex-wrap text-xs">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="px-2 py-0.5 rounded font-mono text-[10px] uppercase bg-[#1558c9]/20 text-[#6C9CF5] border border-[#3C7BEA]/30 shrink-0">
-              {profile.experienceLevel}
+            <span
+              className={`px-2 py-0.5 rounded font-mono text-[10px] uppercase shrink-0 ${
+                isDemo
+                  ? 'bg-[#F5B84B]/20 text-[#F5B84B] border border-[#F5B84B]/35'
+                  : 'bg-[#1558c9]/20 text-[#6C9CF5] border border-[#3C7BEA]/30'
+              }`}
+            >
+              {isDemo ? 'Demo Mode' : user.experienceLevel}
             </span>
-            <p className="text-[#F2F5FB] leading-snug">
-              {profileTip}
-            </p>
+            <p className="text-[#F2F5FB] leading-snug">{profileTip}</p>
           </div>
           <Link
             to="/profile"
             className="text-[11px] font-mono text-[#6C9CF5] hover:text-[#F2F5FB] transition-colors shrink-0"
           >
-            Profile →
+            {isDemo ? 'Demo Info →' : 'Profile →'}
           </Link>
         </div>
       )}
 
-      {/* 1. EDITORIAL HERO PORTFOLIO SECTION */}
-      <section className="glass-hero p-6 md:p-8 lg:p-10 relative overflow-hidden">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8 relative z-10">
-          <div className="space-y-4 max-w-2xl">
-            {/* Greeting in Instrument Serif */}
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#6C9CF5]">
-                  Quantitative Terminal
+      {/* 1. EDITORIAL HERO SECTION (Authenticated / Demo Portfolio vs Public Guest Welcome) */}
+      {hasAccess ? (
+        <section className="glass-hero p-6 md:p-8 lg:p-10 relative overflow-hidden">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8 relative z-10">
+            <div className="space-y-4 max-w-2xl">
+              {/* Greeting in Instrument Serif */}
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 mb-2 flex-wrap">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#6C9CF5]">
+                    Quantitative Terminal
+                  </span>
+                  <DataTag
+                    type="simulated"
+                    label={isDemo ? 'Simulated Demo Portfolio' : 'Simulated Virtual Portfolio'}
+                  />
+                </div>
+                <h2 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-normal text-[#F2F5FB] tracking-tight leading-[1.12]">
+                  {isDemo ? 'Demo portfolio,' : 'Your portfolio,'}{' '}
+                  <span className="italic text-[#d4ff24]">in focus</span>.
+                </h2>
+              </div>
+
+              {/* Hero Value in Instrument Serif */}
+              <div className="pt-2 flex items-baseline gap-4 flex-wrap">
+                <span className="font-serif text-4xl sm:text-5xl lg:text-6xl font-normal text-[#F2F5FB] tabular-nums tracking-tight">
+                  {formatINR(animatedPortfolioValue)}
                 </span>
-                <DataTag type="simulated" label="Simulated portfolio" />
+
+                <div
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-mono font-medium tabular-nums ${
+                    metrics.dayChangeAmount >= 0
+                      ? 'bg-[#d4ff24]/12 text-[#d4ff24] border border-[#d4ff24]/25'
+                      : 'bg-[#FF5C70]/12 text-[#FF5C70] border border-[#FF5C70]/25'
+                  }`}
+                >
+                  {metrics.dayChangeAmount >= 0 ? (
+                    <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  ) : (
+                    <ArrowDownRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  )}
+                  <span>
+                    {formatINR(metrics.dayChangeAmount)} ({formatPercent(metrics.dayChangePercent)})
+                  </span>
+                  <span className="text-[#A3ADC2] font-normal ml-0.5">today</span>
+                </div>
               </div>
-              <h2 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-normal text-[#F2F5FB] tracking-tight leading-[1.12]">
-                Your portfolio, <span className="italic text-[#d4ff24]">in focus</span>.
-              </h2>
-            </div>
 
-            {/* Hero Value in Instrument Serif */}
-            <div className="pt-2 flex items-baseline gap-4 flex-wrap">
-              <span className="font-serif text-4xl sm:text-5xl lg:text-6xl font-normal text-[#F2F5FB] tabular-nums tracking-tight">
-                {formatINR(animatedPortfolioValue)}
-              </span>
-
-              <div
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-mono font-medium tabular-nums ${
-                  metrics.dayChangeAmount >= 0
-                    ? 'bg-[#d4ff24]/12 text-[#d4ff24] border border-[#d4ff24]/25'
-                    : 'bg-[#FF5C70]/12 text-[#FF5C70] border border-[#FF5C70]/25'
-                }`}
-              >
-                {metrics.dayChangeAmount >= 0 ? (
-                  <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-                ) : (
-                  <ArrowDownRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-                )}
-                <span>
-                  {formatINR(metrics.dayChangeAmount)} ({formatPercent(metrics.dayChangePercent)})
-                </span>
-                <span className="text-[#A3ADC2] font-normal ml-0.5">today</span>
-              </div>
-            </div>
-
-            <p className="text-xs sm:text-sm text-[#A3ADC2] leading-relaxed max-w-xl font-sans">
-              Aggregated virtual balance across liquid simulated cash and active large-cap holdings.
-            </p>
-          </div>
-
-          {/* Quick Stats Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0 lg:min-w-[360px]">
-            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
-              <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#6B7690]">Cash Available</div>
-              <div className="font-mono text-sm sm:text-base font-semibold text-[#F2F5FB] tabular-nums mt-1">
-                {formatINR(metrics.cash)}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
-              <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#6B7690]">Invested Capital</div>
-              <div className="font-mono text-sm sm:text-base font-semibold text-[#F2F5FB] tabular-nums mt-1">
-                {formatINR(metrics.investedAmount)}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08] col-span-2 sm:col-span-1">
-              <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#6B7690]">Unrealized P&amp;L</div>
-              <div
-                className={`font-mono text-sm sm:text-base font-semibold tabular-nums mt-1 ${
-                  metrics.totalPnL >= 0 ? 'text-[#d4ff24]' : 'text-[#FF5C70]'
-                }`}
-              >
-                {formatINR(metrics.totalPnL)}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Empty State Call to Action when zero holdings */}
-        {!metrics.hasHoldings && !metrics.hasTransactions && (
-          <div className="mt-8 pt-6 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-[#1558c9]/18 border border-[#3C7BEA]/30 flex items-center justify-center text-[#6C9CF5] shrink-0">
-                <Wallet className="w-4 h-4" strokeWidth={1.5} />
-              </div>
-              <p className="text-xs text-[#A3ADC2] leading-relaxed">
-                Test your market thesis with <strong className="text-[#F2F5FB]">₹10,00,000</strong> virtual capital at delayed NSE snapshot prices.
+              <p className="text-xs sm:text-sm text-[#A3ADC2] leading-relaxed max-w-xl font-sans">
+                {isDemo
+                  ? 'Simulated Demo Mode balance preloaded with sample NSE trades. Register an account to manage your own private virtual portfolio.'
+                  : 'Aggregated virtual balance across liquid simulated cash and active large-cap holdings.'}
               </p>
             </div>
 
-            <Button
-              to="/trading"
-              variant="primary"
-              size="sm"
-              icon={TrendingUp}
-              className="shrink-0"
-            >
-              Start Paper Trading
-            </Button>
-          </div>
-        )}
-      </section>
+            {/* Quick Stats Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0 lg:min-w-[360px]">
+              <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
+                <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#6B7690]">
+                  Cash Available
+                </div>
+                <div className="font-mono text-sm sm:text-base font-semibold text-[#F2F5FB] tabular-nums mt-1">
+                  {formatINR(metrics.cash)}
+                </div>
+              </div>
 
-      {/* ACTIVE HOLDINGS STRIP (Only shown when user has holdings) */}
-      {metrics.hasHoldings && (
+              <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
+                <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#6B7690]">
+                  Invested Capital
+                </div>
+                <div className="font-mono text-sm sm:text-base font-semibold text-[#F2F5FB] tabular-nums mt-1">
+                  {formatINR(metrics.investedAmount)}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08] col-span-2 sm:col-span-1">
+                <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#6B7690]">
+                  Unrealized P&amp;L
+                </div>
+                <div
+                  className={`font-mono text-sm sm:text-base font-semibold tabular-nums mt-1 ${
+                    metrics.totalPnL >= 0 ? 'text-[#d4ff24]' : 'text-[#FF5C70]'
+                  }`}
+                >
+                  {formatINR(metrics.totalPnL)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Empty State Call to Action when zero holdings */}
+          {!metrics.hasHoldings && !metrics.hasTransactions && (
+            <div className="mt-8 pt-6 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-[#1558c9]/18 border border-[#3C7BEA]/30 flex items-center justify-center text-[#6C9CF5] shrink-0">
+                  <Wallet className="w-4 h-4" strokeWidth={1.5} />
+                </div>
+                <p className="text-xs text-[#A3ADC2] leading-relaxed">
+                  Test your market thesis with <strong className="text-[#F2F5FB]">₹10,00,000</strong>{' '}
+                  virtual capital at delayed NSE snapshot prices.
+                </p>
+              </div>
+
+              <Button
+                to="/trading"
+                variant="primary"
+                size="sm"
+                icon={TrendingUp}
+                className="shrink-0"
+              >
+                Start Paper Trading
+              </Button>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="glass-hero p-6 md:p-8 lg:p-10 relative overflow-hidden">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8 relative z-10">
+            <div className="space-y-3.5 max-w-2xl">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#6C9CF5]">
+                  INVESTRA AI · Market Intelligence Terminal
+                </span>
+                <DataTag type="snapshot" />
+              </div>
+
+              <h2 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-normal text-[#F2F5FB] tracking-tight leading-[1.12]">
+                Indian equities, <span className="italic text-[#d4ff24]">distilled</span>.
+              </h2>
+
+              <p className="text-xs sm:text-sm text-[#A3ADC2] leading-relaxed max-w-xl font-sans">
+                Explore live NSE benchmark indices, multi-stock analytics, and rule-based sentiment below. Sign in or create a free account to unlock your ₹10,00,000 virtual Paper Trading portfolio, personal Watchlist, and Trade Journal.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0 lg:min-w-[230px]">
+              <Link
+                to="/signup"
+                className="h-11 px-5 rounded-xl bg-[#d4ff24] hover:bg-[#E3FF6B] active:bg-[#9CC20E] text-[#030407] font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-[0_2px_14px_rgba(212,255,36,0.22)] transition-all"
+              >
+                <span>Create Account</span>
+                <ChevronRight className="w-4 h-4" strokeWidth={2} />
+              </Link>
+
+              <Link
+                to="/login"
+                className="h-11 px-5 rounded-xl glass-2 hover:border-[#3C7BEA]/55 text-[#F2F5FB] font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-all"
+              >
+                <span>Sign In</span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => enterDemoMode()}
+                className="h-9 px-4 rounded-xl bg-[#F5B84B]/12 hover:bg-[#F5B84B]/20 border border-[#F5B84B]/35 text-[#F5B84B] hover:text-[#F2F5FB] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-all"
+              >
+                <span>Or try Simulated Demo Mode</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-7 pt-5 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span className="text-xs text-[#A3ADC2]">
+              Want to place a virtual Buy / Sell order right away?
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                openLoginPrompt({
+                  featureName: 'Paper Trading',
+                  redirectTo: '/trading',
+                })
+              }
+              className="text-xs font-semibold text-[#6C9CF5] hover:text-[#F2F5FB] inline-flex items-center gap-1 transition-colors self-start sm:self-auto"
+            >
+              <TrendingUp className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Open Paper Trading Simulator →</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* ACTIVE HOLDINGS STRIP (Only shown when logged in / demo and user has holdings) */}
+      {hasAccess && metrics.hasHoldings && (
         <section className="glass-1 p-5 md:p-6">
           <SectionHeader
             title="Active Holdings"

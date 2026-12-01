@@ -1,7 +1,11 @@
-const WATCHLIST_STORAGE_KEY = 'investra_watchlist_v1';
-
-// Initial sample watchlist for engaging demo
-const DEFAULT_WATCHLIST = ['RELIANCE', 'TCS', 'HDFCBANK'];
+import { apiRequest } from './apiClient.js';
+import {
+  getActiveWatchlist,
+  getWorkspaceMode,
+  replaceActiveWatchlistFromServer,
+  setActiveWatchlist,
+  subscribeWorkspace,
+} from './workspaceManager.js';
 
 const listeners = new Set();
 
@@ -16,49 +20,27 @@ function notify() {
   });
 }
 
+subscribeWorkspace(() => {
+  notify();
+});
+
 /**
- * Retrieves watchlist array of symbols from localStorage safely
+ * Retrieves watchlist array of symbols from active isolated workspace
  * @returns {string[]}
  */
 export function getWatchlist() {
-  if (typeof window === 'undefined') return DEFAULT_WATCHLIST;
-
-  try {
-    const raw = localStorage.getItem(WATCHLIST_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(DEFAULT_WATCHLIST));
-      return DEFAULT_WATCHLIST;
-    }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(DEFAULT_WATCHLIST));
-      return DEFAULT_WATCHLIST;
-    }
-    return parsed.filter((item) => typeof item === 'string');
-  } catch (err) {
-    console.warn('Failed to parse watchlist from localStorage, resetting:', err);
-    try {
-      localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(DEFAULT_WATCHLIST));
-    } catch {
-      // ignore
-    }
-    return DEFAULT_WATCHLIST;
-  }
+  const list = getActiveWatchlist();
+  if (!Array.isArray(list)) return [];
+  return list.filter((item) => typeof item === 'string');
 }
 
 /**
- * Saves watchlist array to localStorage
+ * Saves watchlist array to active isolated workspace
  * @param {string[]} symbols
  */
 export function saveWatchlist(symbols) {
-  if (typeof window === 'undefined') return;
-  try {
-    const unique = Array.from(new Set(symbols.map((s) => s.toUpperCase())));
-    localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(unique));
-    notify();
-  } catch (err) {
-    console.error('Failed to save watchlist:', err);
-  }
+  const unique = Array.from(new Set((Array.isArray(symbols) ? symbols : []).map((s) => s.toUpperCase())));
+  setActiveWatchlist(unique);
 }
 
 /**
@@ -72,13 +54,26 @@ export function toggleWatchlistSymbol(symbol) {
   const upper = symbol.toUpperCase();
   const exists = current.includes(upper);
 
-  let updated;
-  if (exists) {
-    updated = current.filter((s) => s !== upper);
-  } else {
-    updated = [...current, upper];
+  if (getWorkspaceMode() === 'authenticated') {
+    const optimistic = exists ? current.filter((s) => s !== upper) : [...current, upper];
+    replaceActiveWatchlistFromServer(optimistic);
+
+    const req = exists
+      ? apiRequest(`/api/watchlist/${encodeURIComponent(upper)}`, { method: 'DELETE' })
+      : apiRequest('/api/watchlist', { method: 'POST', body: { symbol: upper } });
+
+    void req.then((res) => {
+      if (res.ok && Array.isArray(res.data?.watchlist)) {
+        replaceActiveWatchlistFromServer(res.data.watchlist);
+      } else if (!res.ok) {
+        // Revert optimistic update on server failure
+        replaceActiveWatchlistFromServer(current);
+      }
+    });
+    return !exists;
   }
 
+  const updated = exists ? current.filter((s) => s !== upper) : [...current, upper];
   saveWatchlist(updated);
   return !exists;
 }
@@ -90,8 +85,7 @@ export function toggleWatchlistSymbol(symbol) {
  */
 export function isSymbolStarred(symbol) {
   if (!symbol) return false;
-  const list = getWatchlist();
-  return list.includes(symbol.toUpperCase());
+  return getWatchlist().includes(symbol.toUpperCase());
 }
 
 /**

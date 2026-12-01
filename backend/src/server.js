@@ -1,0 +1,120 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import express from 'express';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import { connectDatabase, disconnectDatabase, getDbStatus } from './config/db.js';
+import { getJwtSecret } from './middleware/auth.js';
+import authRoutes from './routes/authRoutes.js';
+import workspaceRoutes from './routes/workspaceRoutes.js';
+import portfolioRoutes from './routes/portfolioRoutes.js';
+import watchlistRoutes from './routes/watchlistRoutes.js';
+import journalRoutes from './routes/journalRoutes.js';
+import claimRoutes from './routes/claimRoutes.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
+
+const PORT = Number(process.env.PORT) || 5001;
+
+const allowedOrigins = new Set(
+  (
+    process.env.CLIENT_ORIGINS ||
+    'http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175'
+  )
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+
+export function createApp() {
+  // Fail fast if JWT_SECRET is missing or weak
+  getJwtSecret();
+
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  app.use(
+    cors({
+      origin(origin, callback) {
+        // Allow same-origin / proxied requests (no Origin header) and configured dev origins
+        if (!origin || allowedOrigins.has(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error('Origin not allowed by CORS'));
+      },
+      credentials: true,
+    })
+  );
+
+  app.use(cookieParser());
+  app.use(express.json({ limit: '512kb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.status(200).json({
+      ok: true,
+      service: 'investra-backend',
+      db: getDbStatus(),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api/workspace', workspaceRoutes);
+  app.use('/api/portfolio', portfolioRoutes);
+  app.use('/api/watchlist', watchlistRoutes);
+  app.use('/api/journal', journalRoutes);
+  app.use('/api/claims', claimRoutes);
+
+  // 404 for unknown API endpoints
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+  });
+
+  // Central error handler (never leaks stack traces or secrets)
+  app.use((err, _req, res, _next) => {
+    console.error('[Investra API Error]:', err?.message || err);
+    const status = err?.status && Number.isInteger(err.status) ? err.status : 500;
+    res.status(status).json({
+      ok: false,
+      error: status === 500 ? 'Internal server error.' : err.message,
+    });
+  });
+
+  return app;
+}
+
+async function start() {
+  try {
+    getJwtSecret();
+    await connectDatabase();
+    const app = createApp();
+    const server = app.listen(PORT, '127.0.0.1', () => {
+      console.log(`[Investra API] Listening on http://127.0.0.1:${PORT}`);
+    });
+
+    const shutdown = async () => {
+      server.close();
+      await disconnectDatabase();
+      process.exit(0);
+    };
+
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  } catch (err) {
+    console.error('[Investra API] Startup failed:', err?.message || err);
+    process.exit(1);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  start();
+}

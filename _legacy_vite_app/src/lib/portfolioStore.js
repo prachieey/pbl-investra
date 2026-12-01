@@ -1,8 +1,17 @@
 import { STOCKS } from '../data/stocks.js';
+import { apiRequest } from './apiClient.js';
+import {
+  INITIAL_CASH as WORKSPACE_INITIAL_CASH,
+  getActivePortfolio,
+  getWorkspaceMode,
+  replaceActivePortfolioFromServer,
+  setActivePortfolio,
+  subscribeWorkspace,
+} from './workspaceManager.js';
 
-const STORAGE_KEY = 'investra_portfolio_v2';
+export const INITIAL_CASH = WORKSPACE_INITIAL_CASH; // ₹10,00,000 Starting Virtual Capital
+
 const NOTICE_KEY = 'investra_notice_v2_dismissed';
-export const INITIAL_CASH = 1000000; // ₹10,00,000 Starting Virtual Capital
 
 export function hasSeenV2ResetNotice() {
   if (typeof window === 'undefined') return true;
@@ -24,7 +33,7 @@ export function dismissV2ResetNotice() {
 
 const createDefaultPortfolio = () => ({
   cash: INITIAL_CASH,
-  holdings: [], // [{ symbol: 'RELIANCE', qty: 10, avgPrice: 2850 }]
+  holdings: [],
   transactions: [],
   snapshots: [
     {
@@ -48,61 +57,37 @@ function notifyListeners() {
   });
 }
 
+// Keep portfolio subscribers synchronized whenever the active user/demo workspace switches
+subscribeWorkspace(() => {
+  notifyListeners();
+});
+
 /**
- * Loads portfolio from localStorage with safe migration and fallback
+ * Loads portfolio from the active isolated workspace (MongoDB for real users, demo store for Demo Mode)
  */
 export function getPortfolio() {
-  if (typeof window === 'undefined') return createDefaultPortfolio();
-
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      const initial = createDefaultPortfolio();
-      savePortfolio(initial);
-      return initial;
-    }
-
-    const parsed = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || typeof parsed.cash !== 'number') {
-      const initial = createDefaultPortfolio();
-      savePortfolio(initial);
-      return initial;
-    }
-
-    // Safe migration: ensure snapshots array exists
-    const snapshots = Array.isArray(parsed.snapshots) ? parsed.snapshots : [];
-    if (snapshots.length === 0) {
-      snapshots.push({
-        timestamp: new Date().toISOString(),
-        totalValue: parsed.cash,
-      });
-    }
-
-    return {
-      cash: Math.round(parsed.cash * 100) / 100,
-      holdings: Array.isArray(parsed.holdings) ? parsed.holdings : [],
-      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-      snapshots: snapshots.slice(-60),
-    };
-  } catch (error) {
-    console.warn('Failed to parse portfolio from localStorage, resetting to default:', error);
-    const initial = createDefaultPortfolio();
-    savePortfolio(initial);
-    return initial;
+  const active = getActivePortfolio();
+  if (!active || typeof active !== 'object' || typeof active.cash !== 'number') {
+    return createDefaultPortfolio();
   }
+
+  const snapshots = Array.isArray(active.snapshots) ? active.snapshots : [];
+  return {
+    cash: Math.round(active.cash * 100) / 100,
+    holdings: Array.isArray(active.holdings) ? active.holdings : [],
+    transactions: Array.isArray(active.transactions) ? active.transactions : [],
+    snapshots:
+      snapshots.length > 0
+        ? snapshots.slice(-60)
+        : [{ timestamp: new Date().toISOString(), totalValue: active.cash }],
+  };
 }
 
 /**
- * Persists portfolio to localStorage and notifies subscribers
+ * Persists portfolio to the active isolated workspace and notifies subscribers
  */
 export function savePortfolio(portfolio) {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(portfolio));
-    notifyListeners();
-  } catch (err) {
-    console.error('Failed to save portfolio to localStorage:', err);
-  }
+  setActivePortfolio(portfolio);
 }
 
 /**
@@ -336,6 +321,94 @@ export function sellStock(symbol, quantity) {
 
   savePortfolio(newPortfolio);
   return { ok: true, transaction };
+}
+
+/**
+ * Executes a BUY order via the backend REST API for authenticated users,
+ * or locally for Demo Mode.
+ */
+export async function buyStockAsync(symbol, quantity) {
+  if (getWorkspaceMode() !== 'authenticated') {
+    return buyStock(symbol, quantity);
+  }
+
+  const stock = STOCKS.find((s) => s.symbol.toUpperCase() === String(symbol).toUpperCase());
+  const res = await apiRequest('/api/portfolio/buy', {
+    method: 'POST',
+    body: {
+      symbol: String(symbol || '').trim().toUpperCase(),
+      quantity: Number(quantity),
+      ...(stock && typeof stock.price === 'number' ? { price: stock.price } : {}),
+    },
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Failed to place buy order.' };
+  }
+
+  if (res.data?.portfolio) {
+    replaceActivePortfolioFromServer(res.data.portfolio);
+  }
+  return {
+    ok: true,
+    transaction: res.data?.transaction,
+    portfolio: res.data?.portfolio,
+    summary: res.data?.summary,
+  };
+}
+
+/**
+ * Executes a SELL order via the backend REST API for authenticated users,
+ * or locally for Demo Mode.
+ */
+export async function sellStockAsync(symbol, quantity) {
+  if (getWorkspaceMode() !== 'authenticated') {
+    return sellStock(symbol, quantity);
+  }
+
+  const stock = STOCKS.find((s) => s.symbol.toUpperCase() === String(symbol).toUpperCase());
+  const res = await apiRequest('/api/portfolio/sell', {
+    method: 'POST',
+    body: {
+      symbol: String(symbol || '').trim().toUpperCase(),
+      quantity: Number(quantity),
+      ...(stock && typeof stock.price === 'number' ? { price: stock.price } : {}),
+    },
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Failed to place sell order.' };
+  }
+
+  if (res.data?.portfolio) {
+    replaceActivePortfolioFromServer(res.data.portfolio);
+  }
+  return {
+    ok: true,
+    transaction: res.data?.transaction,
+    portfolio: res.data?.portfolio,
+    summary: res.data?.summary,
+  };
+}
+
+/**
+ * Resets portfolio via the backend REST API for authenticated users,
+ * or locally for Demo Mode.
+ */
+export async function resetPortfolioAsync() {
+  if (getWorkspaceMode() !== 'authenticated') {
+    return { ok: true, portfolio: resetPortfolio() };
+  }
+
+  const res = await apiRequest('/api/portfolio/reset', { method: 'POST' });
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Failed to reset portfolio.' };
+  }
+
+  if (res.data?.portfolio) {
+    replaceActivePortfolioFromServer(res.data.portfolio);
+  }
+  return { ok: true, portfolio: res.data?.portfolio || getPortfolio() };
 }
 
 /**

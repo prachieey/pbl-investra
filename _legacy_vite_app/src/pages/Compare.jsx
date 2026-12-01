@@ -35,14 +35,16 @@ import {
   generateRebasedSeries,
 } from '../lib/stockUtils.js';
 import { generateCompareInsights } from '../lib/compareInsights.js';
+import {
+  getActiveCompareSymbols,
+  setActiveCompareSymbols,
+} from '../lib/workspaceManager.js';
 
 import Card from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import { DataTag } from '../components/ui/DataTag.jsx';
 import Sparkline from '../components/ui/Sparkline.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
-
-const STORAGE_KEY = 'investra_compare_v1';
 // Consistent institutional palette: Emerald, Champagne, Periwinkle
 const STOCK_COLORS = ['#d4ff24', '#6C9CF5', '#DDE6FF'];
 
@@ -121,7 +123,7 @@ export function Compare() {
     return Array.from(new Set(list)).slice(0, 3);
   }, [rawSymbolsParam]);
 
-  // Handle ?add=SYMBOL or initial load from localStorage
+  // Handle ?add=SYMBOL or initial load from active isolated workspace
   useEffect(() => {
     if (addParam) {
       const upperAdd = addParam.trim().toUpperCase();
@@ -129,15 +131,11 @@ export function Compare() {
 
       let baseList = [...selectedSymbols];
       if (baseList.length === 0) {
-        try {
-          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-          if (Array.isArray(saved)) {
-            baseList = saved
-              .map((s) => s.toUpperCase())
-              .filter((s) => STOCKS.some((st) => st.symbol === s));
-          }
-        } catch {
-          // ignore
+        const saved = getActiveCompareSymbols();
+        if (Array.isArray(saved)) {
+          baseList = saved
+            .map((s) => s.toUpperCase())
+            .filter((s) => STOCKS.some((st) => st.symbol === s));
         }
       }
 
@@ -147,41 +145,29 @@ export function Compare() {
 
       const finalList = Array.from(new Set(baseList)).slice(0, 3);
       setSearchParams({ symbols: finalList.join(',') }, { replace: true });
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(finalList));
-      } catch {
-        // ignore
-      }
+      setActiveCompareSymbols(finalList);
       return;
     }
 
     if (!rawSymbolsParam) {
-      try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-        if (Array.isArray(saved) && saved.length > 0) {
-          const validSaved = saved
-            .map((s) => s.toUpperCase())
-            .filter((s) => STOCKS.some((st) => st.symbol === s))
-            .slice(0, 3);
+      const saved = getActiveCompareSymbols();
+      if (Array.isArray(saved) && saved.length > 0) {
+        const validSaved = saved
+          .map((s) => s.toUpperCase())
+          .filter((s) => STOCKS.some((st) => st.symbol === s))
+          .slice(0, 3);
 
-          if (validSaved.length > 0) {
-            setSearchParams({ symbols: validSaved.join(',') }, { replace: true });
-          }
+        if (validSaved.length > 0) {
+          setSearchParams({ symbols: validSaved.join(',') }, { replace: true });
         }
-      } catch {
-        // ignore
       }
     }
   }, [addParam, rawSymbolsParam, selectedSymbols, setSearchParams]);
 
-  // Sync to localStorage whenever selectedSymbols change
+  // Sync to active isolated workspace whenever selectedSymbols change
   useEffect(() => {
     if (selectedSymbols.length > 0) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedSymbols));
-      } catch {
-        // ignore
-      }
+      setActiveCompareSymbols(selectedSymbols);
     }
   }, [selectedSymbols]);
 
@@ -214,28 +200,16 @@ export function Compare() {
     const updated = selectedSymbols.filter((s) => s !== sym);
     if (updated.length > 0) {
       setSearchParams({ symbols: updated.join(',') }, { replace: true });
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      } catch {
-        // ignore
-      }
+      setActiveCompareSymbols(updated);
     } else {
       setSearchParams({}, { replace: true });
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
-      } catch {
-        // ignore
-      }
+      setActiveCompareSymbols([]);
     }
   };
 
   const handleClearAll = () => {
     setSearchParams({}, { replace: true });
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
-    } catch {
-      // ignore
-    }
+    setActiveCompareSymbols([]);
   };
 
   const handleLoadExample = (exampleSymbols) => {
