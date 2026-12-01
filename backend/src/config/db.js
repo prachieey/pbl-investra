@@ -8,6 +8,7 @@ const PERSISTENT_DB_DIR = path.resolve(__dirname, '../../.data/mongodb');
 
 let memoryServer = null;
 let connectionMode = 'disconnected';
+let connectPromise = null;
 
 export function getDbStatus() {
   return {
@@ -19,6 +20,21 @@ export function getDbStatus() {
 }
 
 export async function connectDatabase() {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
+
+  if (connectPromise) {
+    return connectPromise;
+  }
+
+  connectPromise = connectDatabaseInternal().finally(() => {
+    connectPromise = null;
+  });
+  return connectPromise;
+}
+
+async function connectDatabaseInternal() {
   if (mongoose.connection.readyState === 1) {
     return mongoose.connection;
   }
@@ -36,6 +52,11 @@ export async function connectDatabase() {
     return mongoose.connection;
   }
 
+  // In production / Vercel serverless, never attempt local mongod or mongodb-memory-server
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+    throw new Error('MONGODB_URI environment variable is required in production.');
+  }
+
   // 2. Try local MongoDB daemon on default port 27017
   const localUri = 'mongodb://127.0.0.1:27017/investra';
   try {
@@ -50,9 +71,6 @@ export async function connectDatabase() {
   }
 
   // 3. Fallback for local dev when mongod is not installed: start real embedded mongod
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('MONGODB_URI environment variable is required in production.');
-  }
 
   const { MongoMemoryServer } = await import('mongodb-memory-server');
 

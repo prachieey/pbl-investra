@@ -5,8 +5,12 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/market-quotes",
+      "destination": "/api/market-quotes"
+    },
+    {
       "source": "/api/(.*)",
-      "destination": "/api/$1"
+      "destination": "https://pbl-investra-api.vercel.app/api/$1"
     },
     {
       "source": "/((?!api/|assets/|favicon\\.svg|icons\\.svg).*)",

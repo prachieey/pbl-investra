@@ -21,7 +21,7 @@ const PORT = Number(process.env.PORT) || 5001;
 const allowedOrigins = new Set(
   (
     process.env.CLIENT_ORIGINS ||
-    'http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175'
+    'http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175,https://pbl-investra.vercel.app'
   )
     .split(',')
     .map((s) => s.trim())
@@ -34,6 +34,7 @@ export function createApp() {
 
   const app = express();
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
