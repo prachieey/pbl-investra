@@ -59,6 +59,17 @@ export function createApp() {
   app.use(cookieParser());
   app.use(express.json({ limit: '512kb' }));
 
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      ok: true,
+      service: 'investra-backend',
+      frontend: 'https://pbl-investra.vercel.app',
+      health: '/api/health',
+      db: getDbStatus(),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   app.get('/api/health', (_req, res) => {
     res.status(200).json({
       ok: true,
