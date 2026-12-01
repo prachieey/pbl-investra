@@ -1,7 +1,12 @@
-node_modules
-dist
+node_modules/
+dist/
 .vercel
 .env
-.env.local
+.env.*
+!.env.example
 .DS_Store
-.env*
+*.log
+src_backup_*
+*.backup.json
+.vscode/
+.idea/
