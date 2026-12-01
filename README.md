@@ -2,7 +2,8 @@
 
 An educational, dark-theme fintech web platform for Indian equities (NSE), built with **React 19, Vite 8, Tailwind CSS v3.4, Recharts 3, and Lucide React**, paired with an optional **Express + MongoDB** backend for user authentication and synced workspaces.
 
-- **Live Demo:** [https://pbl-investra.vercel.app](https://pbl-investra.vercel.app)
+- **Live Frontend:** [https://pbl-investra.vercel.app](https://pbl-investra.vercel.app)
+- **Live Backend API:** [https://pbl-investra-api.vercel.app/api/health](https://pbl-investra-api.vercel.app/api/health)
 - **Repository:** `prachieey/pbl-investra`
 
 ---
