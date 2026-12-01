@@ -1,12 +1,15 @@
-# INVESTRA AI — AI-Powered Investment Intelligence & Decision Support Platform
+# INVESTRA AI — Investment Intelligence & Decision Support Platform
 
-An institutional-grade, dark-emerald fintech web platform for Indian equities (NSE), built with React 19, Vite 8, Tailwind CSS v3.4, Recharts 3, and Lucide React.
+An educational, dark-theme fintech web platform for Indian equities (NSE), built with **React 19, Vite 8, Tailwind CSS v3.4, Recharts 3, and Lucide React**, paired with an optional **Express + MongoDB** backend for user authentication and synced workspaces.
+
+- **Live Demo:** [https://pbl-investra.vercel.app](https://pbl-investra.vercel.app)
+- **Repository:** `prachieey/pbl-investra`
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
-To launch the Investra AI application:
+### 1. Install & Run Frontend (Vite + React)
 
 ```bash
 cd "_legacy_vite_app"
@@ -14,16 +17,28 @@ npm install
 npm run dev
 ```
 
-Then open [http://localhost:5175/](http://localhost:5175/) in your browser.
+Or run only the Vite client (without starting the local Express server):
 
-To run static analysis & production build:
 ```bash
-# In _legacy_vite_app:
-npx oxlint src     # Runs Oxlint across all 57 source files (0 warnings, 0 errors)
-npm run build      # Production bundle in ~1.5 seconds
+cd "_legacy_vite_app"
+npm run dev:client
 ```
 
-To run the automated self-check test suites:
+### 2. Available Commands (run inside `_legacy_vite_app/`)
+
+| Command | Description |
+|---|---|
+| `npm run dev` | Starts both the Vite frontend and local Express backend (`scripts/dev.mjs`) |
+| `npm run dev:client` | Starts only the Vite development server |
+| `npm run dev:server` | Starts only the Express backend (`../backend`) |
+| `npm run build` | Builds the production bundle into `dist/` |
+| `npm run preview` | Serves the production `dist/` bundle locally to verify SPA routing |
+| `npm run lint` | Runs `oxlint` across the frontend codebase |
+| `npm run fetch-data` | Fetches fresh NSE quotes & 90-day daily closes via `yahoo-finance2` |
+| `npm run refresh-data` | Backs up `marketSnapshot.json` to `marketSnapshot.backup.json` (git-ignored) and runs `fetch-data` |
+
+### 3. Automated Self-Check Suites
+
 ```bash
 node _legacy_vite_app/src/lib/callEvaluator.selfcheck.js   # 13/13 passing cases
 node _legacy_vite_app/src/lib/sentiment.selfcheck.js       # 15/15 passing cases
@@ -32,79 +47,94 @@ node _legacy_vite_app/src/lib/credibility.selfcheck.js     # 18/18 passing cases
 
 ---
 
-## 🏛️ System Features & Subsystems
+## Features & Data Provenance
 
-1. **Executive Dashboard (`/`)**: Real-time market pulse with NIFTY 50, SENSEX, BANK NIFTY, and NIFTY IT indices, portfolio equity summary, top gainers/losers, and sector distribution.
-2. **Stock Screener & Detail (`/discover`, `/discover/:symbol`)**: Curated universe of 16 NSE large-cap equities with interactive Recharts area charts (1W, 1M, 3M), 52-week price range percentiles, valuation multiples, and tracked community calls.
-3. **Multi-Stock Comparator (`/compare`)**: Side-by-side metric comparison matrix (up to 3 equities) with automatic best-in-class highlights and valuation summaries.
-4. **AI Sentiment Engine (`/insights`)**: Market mood gauge, financial news polarity analysis, and an interactive keyword-lexicon text sentiment analyzer.
-5. **Paper Trading Sandbox (`/trading`)**: Risk-free order execution sandbox starting with ₹10,00,000 virtual capital, weighted-average cost basis accounting, holding cards, and transaction history.
-6. **Finfluencer Public Tracker (`/finfluencers`)**:
-   - **Profiles Tab (`?tab=profiles`)**: User-entered directory of public creator profiles (starts empty; no hardcoded real names or scraped photos). Transparent disclosures (followers as-of dates, SEBI registration search status with link to SEBI portal). No subjective scores or rankings for real people.
-   - **Call Tracker Tab (`?tab=tracker`)**: Public trading calls with entry, target, stop-loss, and public source URLs. Calls are evaluated chronologically against real daily closes in the market snapshot (`Target hit`, `Stop-loss hit`, `Open`, or `Not evaluable`).
-   - **Methodology Demo Tab (`?tab=method`)**: Academic prototype showing how a rule-based formula could evaluate sample creators, clearly labeled with a prominent disclaimer banner: *"Fictional sample data used only to demonstrate how a scoring method could work. Not real people."*
+Every surface in INVESTRA AI transparently labels whether its data is **Real (Delayed Snapshot / Live Quote Overlay)**, **Sample**, **Simulated**, or **Rule-Based**:
 
----
-
-## 🛡️ Data Honesty & Provenance
-
-Every data point in INVESTRA AI is labeled with its provenance:
-
-| Surface / Feature | Provenance | UI Label |
+| Route / Feature | Category | Details |
 |---|---|---|
-| **Stock Prices & Charts** | Real delayed snapshot from Yahoo Finance via `yahoo-finance2` for 16 NSE stocks & 4 indices | `"Market data snapshot"` |
-| **Public Profiles Directory** | User-entered manually from public web profiles; no scraping, no network calls to social platforms or SEBI | `"User-entered from public sources • unverified by this app"` |
-| **Public Call Tracker** | Evaluated against real daily closing prices from the market snapshot | `"Outcomes use daily closing prices from market data snapshot"` |
-| **Methodology Demo Tab** | 8 synthetic test profiles created for capstone project demonstration | `"Fictional sample data used only to demonstrate how a scoring method could work. Not real people."` |
-| **News Sentiment Radar** | Sample financial headlines scored with rule-based lexicon analyzer | `"Sample headlines • Rule-based"` |
-| **Paper Trading Wallet** | Virtual sandbox starting with ₹10,00,000 simulated capital | `"Simulated trading with virtual money"` |
-
-
----
-
-## 👤 Demo Profile & Welcome Email (No Password / No Backend)
-
-INVESTRA AI includes an optional, beginner-friendly **"Create your demo profile"** flow accessible from the **Create profile** button in the Topbar or at `/profile`.
-
-- **No authentication or backend:** The entire app is usable without creating a profile (there are no route guards).
-- **Why no password is used:** Because INVESTRA AI is a pure client-side educational demo with no server or database, collecting or storing passwords in a browser would be unsafe and misleading. Only `{ name, email, experienceLevel, createdAt }` is saved locally in `localStorage` under `investra_profile_v1`.
-- **Experience levels:** `Beginner`, `Learner`, `Student / Project`, and `Experienced` — used lightly to display a tailored one-line welcome tip on the Dashboard. Clearing the profile ("Sign out (clear profile)") removes only `investra_profile_v1` and never erases your simulated portfolio or other data.
-- **Optional Welcome Email via EmailJS:** Uses [`@emailjs/browser`](https://www.emailjs.com/) (a third-party client-side email service) to send a **welcome/confirmation email** when a profile is created. This is **not** account verification (there is no verification link), and profile creation never fails if email is unconfigured or offline.
-
-### Setting Up EmailJS (Optional)
-
-1. Create a free account at [emailjs.com](https://www.emailjs.com/).
-2. Connect an Email Service (e.g., Gmail or Outlook) and copy your **Service ID**.
-3. Create an Email Template with the variables `{{to_name}}`, `{{to_email}}`, and `{{experience_level}}`, and copy your **Template ID**.
-4. Copy your **Public Key** from **Account → General**.
-5. Copy `_legacy_vite_app/.env.example` to `_legacy_vite_app/.env` and fill in:
-   ```env
-   VITE_EMAILJS_SERVICE_ID=your_service_id
-   VITE_EMAILJS_TEMPLATE_ID=your_template_id
-   VITE_EMAILJS_PUBLIC_KEY=your_public_key
-   ```
-6. Restart the Vite dev server (`npm run dev`). `.env` is listed in `.gitignore` and is never committed.
-
+| **Dashboard (`/`)** | Real snapshot + Simulated portfolio | NIFTY 50, SENSEX, BANK NIFTY, and NIFTY IT indices, top gainers/losers, sector breakdown, and virtual portfolio equity summary. |
+| **Discover & Stock Detail (`/discover`, `/discover/:symbol`)** | Real delayed snapshot (`yahoo-finance2`) | 16 NSE large-cap equities with 1W/1M/3M price charts, 52-week range percentiles, valuation multiples, and rule-based quantitative quick-take bullets. |
+| **Compare (`/compare`)** | Real snapshot + Rule-based | Side-by-side comparison of up to 3 equities with automated metric highlights and valuation takeaways. |
+| **AI Insights (`/insights`)** | Sample headlines + Rule-based lexicon | Market mood gauge, sample financial news headlines, and an interactive deterministic keyword-lexicon sentiment analyzer (not an ML model). |
+| **Paper Trading (`/trading`)** | Simulated | Risk-free virtual trading sandbox starting with ₹10,00,000 virtual capital, weighted-average cost basis, P&L tracking, trade journal, and portfolio reset. Works in Demo Mode (`localStorage`) or signed-in workspace (MongoDB). |
+| **Watchlist (`/watchlist`)** | User-entered | Personal starred stock watchlist persisted in Demo Mode (`localStorage`) or authenticated workspace. |
+| **Finfluencers (`/finfluencers`)** | User-entered + Real snapshot + Fictional sample | **Profiles (`?tab=profiles`)**: user-entered public creator directory (starts empty, no scraped data). **Call Tracker (`?tab=tracker`)**: evaluates logged calls chronologically against real daily closes (`Target hit`, `Stop-loss hit`, `Open`, `Not evaluable`). **Claim Analyzer**: rule-based claim/hype scanner. **Methodology Demo (`?tab=method`)**: fictional sample profiles illustrating a transparent heuristic scoring formula. |
+| **Auth & Profile (`/login`, `/signup`, `/profile`)** | Full-stack / Demo Mode | Supports authenticated accounts via the Express + MongoDB backend or instant client-side Demo Mode sandbox. |
 
 ---
 
-## 🔄 Refreshing the Market Data Snapshot
+## Environment Variables
 
-INVESTRA AI uses an offline build-time snapshot (`src/data/marketSnapshot.json`) of real delayed NSE prices and 90-day daily close histories from Yahoo Finance (`yahoo-finance2`), rather than live streaming APIs.
+`.env` and `.env.local` are listed in `.gitignore` and are **never committed**.
 
-### How to Refresh
+### Frontend (`_legacy_vite_app/.env.example`)
+Optional client-side EmailJS variables (only needed if re-enabling optional welcome emails):
+- `VITE_EMAILJS_SERVICE_ID`
+- `VITE_EMAILJS_TEMPLATE_ID`
+- `VITE_EMAILJS_PUBLIC_KEY`
+
+### Backend (`backend/.env.example`)
+When deploying the Express API (`backend/`), configure `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, and SMTP variables in your Vercel project settings.
+
+### Setting Environment Variables on Vercel
+1. Open the Vercel Dashboard → select the **`pbl-investra`** project.
+2. Go to **Settings → Environment Variables**.
+3. Add each variable key/value for **Production** (and Preview/Development if needed).
+4. Redeploy the project so Vite embeds any `VITE_*` build-time variables.
+
+---
+
+## Refreshing the Market Data Snapshot
+
+INVESTRA AI ships with a tracked offline snapshot (`_legacy_vite_app/src/data/marketSnapshot.json`) of delayed NSE prices and 90-day daily close histories from Yahoo Finance (`yahoo-finance2`), overlaid with optional live quote refreshes via `/api/market-quotes`.
 
 ```bash
 cd "_legacy_vite_app"
 npm run refresh-data
 ```
 
-This command:
-1. Backs up the existing `src/data/marketSnapshot.json` to `src/data/marketSnapshot.backup.json`.
-2. Sequentially fetches the latest quotes and 90-day daily closes for all 16 NSE equities and 4 benchmark indices with polite delays to avoid rate limits.
-3. Updates `meta.fetchedAt` (displayed dynamically in IST across the Topbar and Data Status modal).
+- Run after NSE market close (3:30 PM IST on trading days) or before a presentation/viva.
+- Updates `meta.fetchedAt` (shown in IST in the Topbar and Data Status modal).
 
-### When to Refresh
-- **After NSE market close (3:30 PM IST on trading days)** for complete end-of-day closing candles.
-- **Before a demo, viva, or presentation** so prices and 1W/1M/3M charts reflect the most recent trading session.
-- **Note:** If you run `npm run refresh-data` on a weekend or exchange holiday, the UI automatically displays `Latest close: <date>` alongside the fetch timestamp in IST.
+---
+
+## Folder Structure
+
+```text
+.
+├── _legacy_vite_app/          # Deployed React + Vite + Tailwind v3 frontend (Vercel: pbl-investra)
+│   ├── api/                   # Vercel serverless endpoint (market-quotes.js)
+│   ├── public/                # Static public assets
+│   ├── scripts/               # Dev launcher (dev.mjs) & snapshot fetcher (fetchMarketData.mjs)
+│   ├── server/                # Local dev live-quotes middleware
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── auth/          # DemoModeBanner, GuestRoute, LoginRequiredModal, ProtectedRoute
+│   │   │   ├── finfluencers/  # CallModal, CallTrackerTab, ClaimAnalyzerTab, MethodologyTab, ProfileModal, ProfilesTab
+│   │   │   ├── layout/        # AppShell, MobileNav, Sidebar, Topbar, navItems
+│   │   │   ├── profile/       # ExperienceDropdown
+│   │   │   ├── trading/       # TradeJournalSection
+│   │   │   └── ui/            # Badge, Button, Card, DataStatusModal, DataTag, DemoBadge, EmptyState, ErrorBoundary, Logo, Modal, SectionHeader, Sparkline, StatTile, Toast
+│   │   ├── context/           # AuthContext
+│   │   ├── data/              # marketSnapshot.json, snapshotLoader, stocks, indices, news, finfluencers
+│   │   ├── hooks/             # useAuth, useCountUp, useMarketData, usePortfolio, useWatchlist
+│   │   ├── lib/               # apiClient, callEvaluator, callStore, compareInsights, credibility, format, liveMarketStore, portfolioStore, profileStore, quickTake, sentiment, stockUtils, userConstants, watchlistStore, workspaceManager (+ *.selfcheck.js)
+│   │   └── pages/             # Dashboard, Discover, StockDetail, Compare, Insights, Trading, WatchlistPage, Finfluencers, ProfileDetail, FinfluencerDetail, ProfilePage, AuthPage, VerifyEmailPage, NotFound
+│   ├── vercel.json            # SPA fallback rewrites + /api proxy to backend
+│   └── vite.config.js
+├── backend/                   # Express + MongoDB API (Vercel: pbl-investra-api)
+├── README.md
+├── DATA_SOURCES.md
+└── VIVA_NOTES.md
+```
+
+---
+
+## Limitations & Disclaimer
+
+- **Educational Project Only:** INVESTRA AI is a student/capstone decision-support prototype and is **not** a SEBI-registered investment advisor, broker, or portfolio manager.
+- **No Real Money or Live Order Execution:** Paper trading uses virtual currency (`₹10,00,000`) and never connects to a real brokerage or exchange.
+- **Delayed / Unofficial Market Data:** Market prices are sourced from Yahoo Finance (`yahoo-finance2`) and may be delayed or incomplete on exchange holidays.
+- **Rule-Based Analytics:** Sentiment analysis, quick takes, and credibility demo scores are deterministic, rule-based heuristics — not trained machine learning models or financial audits.
+- **Not Financial Advice:** Nothing displayed in this application constitutes a recommendation to buy, sell, or hold any security.
