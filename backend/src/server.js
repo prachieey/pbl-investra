@@ -130,3 +130,42 @@ async function start() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   start();
 }
+
+let cachedApp = null;
+
+function sendJson(res, statusCode, payload) {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(payload));
+}
+
+export default async function vercelHandler(req, res) {
+  const pathOnly = (req.url || '/').split('?')[0];
+  const isPublicStatusRoute = pathOnly === '/' || pathOnly === '/api/health';
+
+  try {
+    await connectDatabase();
+  } catch (err) {
+    if (!isPublicStatusRoute) {
+      console.error('[Investra Vercel API] Database connection failed:', err?.message || err);
+      return sendJson(res, 503, {
+        ok: false,
+        error:
+          'Database is not connected. Configure MONGODB_URI in Vercel Project Environment Variables and redeploy.',
+      });
+    }
+  }
+
+  try {
+    if (!cachedApp) {
+      cachedApp = createApp();
+    }
+    return cachedApp(req, res);
+  } catch (err) {
+    console.error('[Investra Vercel API] App initialization failed:', err?.message || err);
+    return sendJson(res, 500, {
+      ok: false,
+      error: 'Backend configuration error. Check server environment variables.',
+    });
+  }
+}
