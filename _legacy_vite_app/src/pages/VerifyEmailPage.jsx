@@ -37,15 +37,31 @@ export function VerifyEmailPage() {
     devUrl: '',
   });
 
-  const verifiedTokenRef = useRef('');
+  const inFlightVerificationRef = useRef({ token: '', promise: null });
 
   useEffect(() => {
-    if (!token || verifiedTokenRef.current === token) return;
-    verifiedTokenRef.current = token;
+    if (!token) {
+      return;
+    }
 
     let active = true;
+
+    // Reuse the in-flight verification promise for the same token across React StrictMode
+    // mount/unmount/remount cycles so the backend isn't called twice and the mounted UI
+    // always receives the resolved verification result.
+    let verificationPromise;
+    if (
+      inFlightVerificationRef.current.token === token &&
+      inFlightVerificationRef.current.promise
+    ) {
+      verificationPromise = inFlightVerificationRef.current.promise;
+    } else {
+      verificationPromise = verifyEmail(token);
+      inFlightVerificationRef.current = { token, promise: verificationPromise };
+    }
+
     async function runVerification() {
-      const res = await verifyEmail(token);
+      const res = await verificationPromise;
       if (!active) return;
 
       if (res.ok) {
@@ -257,7 +273,7 @@ export function VerifyEmailPage() {
                   <Link
                     to={resendStatus.devUrl}
                     onClick={() => {
-                      verifiedTokenRef.current = '';
+                      inFlightVerificationRef.current = { token: '', promise: null };
                       setVerifyState({ status: 'verifying', code: '', message: '', email: '' });
                     }}
                     className="w-full py-2 px-3 rounded-xl bg-[#F5B84B]/20 hover:bg-[#F5B84B]/30 border border-[#F5B84B]/45 text-[#F5B84B] hover:text-[#F2F5FB] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
