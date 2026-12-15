@@ -26,7 +26,6 @@ import Insights from './pages/Insights.jsx';
 import Trading from './pages/Trading.jsx';
 import WatchlistPage from './pages/WatchlistPage.jsx';
 import Finfluencers from './pages/Finfluencers.jsx';
-import ProfileDetail from './pages/ProfileDetail.jsx';
 import FinfluencerDetail from './pages/FinfluencerDetail.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
 import NotFound from './pages/NotFound.jsx';
@@ -74,7 +73,6 @@ export function App() {
               <Route path="compare" element={<Compare />} />
               <Route path="insights" element={<Insights />} />
               <Route path="finfluencers" element={<Finfluencers />} />
-              <Route path="finfluencers/profile/:id" element={<ProfileDetail />} />
               <Route path="finfluencers/:id" element={<FinfluencerDetail />} />
 
               {/* Protected User Features (Paper Trading, Portfolio, Watchlist, Trade Journal, Profile) */}

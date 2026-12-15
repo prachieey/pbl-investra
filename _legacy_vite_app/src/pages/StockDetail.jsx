@@ -823,10 +823,10 @@ export function StockDetail() {
             <div className="flex items-center gap-2 self-start sm:self-auto">
               <DataTag type="sample" label="User-entered · Public sources" />
               <Link
-                to="/finfluencers?tab=tracker"
+                to="/finfluencers"
                 className="text-xs text-[#6C9CF5] hover:text-[#F2F5FB] flex items-center gap-1 transition-colors ml-2"
               >
-                <span>Call Tracker</span>
+                <span>Methodology Demo</span>
                 <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
               </Link>
             </div>
@@ -840,13 +840,9 @@ export function StockDetail() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <Link
-                      to={`/finfluencers/profile/${call.profileId}`}
-                      className="text-xs font-medium text-[#F2F5FB] hover:text-[#6C9CF5] transition-colors flex items-center gap-1"
-                    >
+                    <span className="text-xs font-medium text-[#F2F5FB] flex items-center gap-1">
                       {call.profile ? getProfileDisplayName(call.profile) : (call.profileId || 'Creator')}
-                      <ExternalLink className="w-3 h-3 text-[#6B7690]" strokeWidth={1.5} />
-                    </Link>
+                    </span>
                     <span className="text-[10px] text-[#A3ADC2] font-mono block">
                       {call.profile?.platform || 'Public source'}
                     </span>

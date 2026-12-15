@@ -70,7 +70,7 @@ export function FinfluencerDetail() {
           title="Fictional Demo Profile Not Found"
           description={`No fictional sample profile matches "${id}". This methodology demonstration uses predefined synthetic profiles.`}
           actionLabel="← Return to Methodology Demo"
-          actionTo="/finfluencers?tab=method"
+          actionTo="/finfluencers"
           featureTag="Fictional Demo 404"
         />
       </div>
@@ -121,7 +121,7 @@ export function FinfluencerDetail() {
       {/* 1. TOP NAVIGATION & NOTICE BAR */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <Link
-          to="/finfluencers?tab=method"
+          to="/finfluencers"
           className="inline-flex items-center gap-1.5 text-xs text-[#d4ff24] hover:text-[#6C9CF5] transition-colors font-medium self-start"
         >
           <ChevronLeft className="w-4 h-4" />
