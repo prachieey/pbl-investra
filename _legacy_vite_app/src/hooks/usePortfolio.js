@@ -6,6 +6,7 @@ import {
   resetPortfolioAsync,
   buyStockAsync,
   sellStockAsync,
+  cancelOrderAsync,
 } from '../stores/portfolioStore.js';
 import { subscribeMarketData } from '../stores/liveMarketStore.js';
 
@@ -50,19 +51,28 @@ export function usePortfolio() {
     }
   }, []);
 
-  const buy = useCallback(async (symbol, qty) => {
+  const buy = useCallback(async (symbol, qty, options) => {
     setIsSubmitting(true);
     try {
-      return await buyStockAsync(symbol, qty);
+      return await buyStockAsync(symbol, qty, options);
     } finally {
       setIsSubmitting(false);
     }
   }, []);
 
-  const sell = useCallback(async (symbol, qty) => {
+  const sell = useCallback(async (symbol, qty, options) => {
     setIsSubmitting(true);
     try {
-      return await sellStockAsync(symbol, qty);
+      return await sellStockAsync(symbol, qty, options);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, []);
+
+  const cancelOrder = useCallback(async (orderId) => {
+    setIsSubmitting(true);
+    try {
+      return await cancelOrderAsync(orderId);
     } finally {
       setIsSubmitting(false);
     }
@@ -75,6 +85,7 @@ export function usePortfolio() {
     resetPortfolio,
     buy,
     sell,
+    cancelOrder,
   };
 }
 

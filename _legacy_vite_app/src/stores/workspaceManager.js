@@ -60,6 +60,7 @@ export function createCleanUserWorkspace() {
       cash: INITIAL_CASH,
       holdings: [],
       transactions: [],
+      orders: [],
       snapshots: [
         {
           timestamp: new Date().toISOString(),
@@ -136,6 +137,26 @@ export function createSampleDemoWorkspace() {
       cash,
       holdings,
       transactions,
+      orders: transactions.map((tx, idx) => ({
+        orderId: `ORD-DEMO-${String(idx + 1).padStart(4, '0')}`,
+        side: tx.type,
+        orderType: 'MARKET',
+        symbol: tx.symbol,
+        name: tx.name,
+        qty: tx.qty,
+        limitPrice: null,
+        executionPrice: tx.price,
+        orderPrice: tx.price,
+        totalAmount: tx.total,
+        charges: 0,
+        status: 'FILLED',
+        statusReason: 'Demo sample seed position',
+        realizedPnl: null,
+        priceSource: 'Demo Sandbox',
+        dataType: 'SIMULATED',
+        createdAt: tx.timestamp,
+        executedAt: tx.timestamp,
+      })),
       snapshots: [
         { timestamp: nowIso, totalValue: INITIAL_CASH },
         {

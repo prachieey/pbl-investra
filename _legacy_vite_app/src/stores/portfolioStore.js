@@ -35,6 +35,7 @@ const createDefaultPortfolio = () => ({
   cash: INITIAL_CASH,
   holdings: [],
   transactions: [],
+  orders: [],
   snapshots: [
     {
       timestamp: new Date().toISOString(),
@@ -76,6 +77,7 @@ export function getPortfolio() {
     cash: Math.round(active.cash * 100) / 100,
     holdings: Array.isArray(active.holdings) ? active.holdings : [],
     transactions: Array.isArray(active.transactions) ? active.transactions : [],
+    orders: Array.isArray(active.orders) ? active.orders : [],
     snapshots:
       snapshots.length > 0
         ? snapshots.slice(-60)
@@ -133,13 +135,59 @@ function validateQuantity(qty) {
   return { valid: true, parsedQty: num };
 }
 
+function generateLocalOrderId() {
+  const datePart = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+    .format(new Date())
+    .replace(/-/g, '');
+  const rand = Math.random().toString(16).slice(2, 8).toUpperCase().padEnd(6, '0');
+  return `ORD-${datePart}-${rand}`;
+}
+
+function formatNowIst(iso) {
+  return (
+    new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date(iso)) + ' IST'
+  );
+}
+
+function getLocalPendingReservations(orders) {
+  let reservedCash = 0;
+  const reservedSellQty = new Map();
+  for (const o of orders || []) {
+    if (!o || o.status !== 'PENDING') continue;
+    if (o.side === 'BUY') {
+      reservedCash += Number(o.totalAmount) || 0;
+    } else if (o.side === 'SELL') {
+      const sym = String(o.symbol || '').toUpperCase();
+      reservedSellQty.set(sym, (reservedSellQty.get(sym) || 0) + (Number(o.qty) || 0));
+    }
+  }
+  return {
+    reservedCash: Math.round(reservedCash * 100) / 100,
+    reservedSellQty,
+  };
+}
+
 /**
- * Executes a simulated BUY order at the stock's current demo price
+ * Executes a simulated BUY order (MARKET or LIMIT) in Demo Mode.
  * @param {string} symbol
  * @param {number|string} quantity
- * @returns {{ ok: boolean, transaction?: object, error?: string }}
+ * @param {{ orderType?: 'MARKET'|'LIMIT', limitPrice?: number|null, clientRequestId?: string }} [options]
  */
-export function buyStock(symbol, quantity) {
+export function buyStock(symbol, quantity, options = {}) {
   const validation = validateQuantity(quantity);
   if (!validation.valid) {
     return { ok: false, error: validation.error };
@@ -150,20 +198,82 @@ export function buyStock(symbol, quantity) {
     return { ok: false, error: 'Stock symbol is required.' };
   }
 
+  const orderType =
+    typeof options.orderType === 'string' && options.orderType.toUpperCase() === 'LIMIT'
+      ? 'LIMIT'
+      : 'MARKET';
+  let limitPrice = null;
+  if (orderType === 'LIMIT') {
+    const parsedLimit = Number(options.limitPrice);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      return { ok: false, error: 'Limit price must be a positive number.' };
+    }
+    limitPrice = Math.round(parsedLimit * 100) / 100;
+  }
+
   const stock = STOCKS.find((s) => s.symbol.toUpperCase() === String(symbol).toUpperCase());
   if (!stock) {
     return { ok: false, error: `Stock symbol "${symbol}" was not found in the demo universe.` };
   }
 
   const current = getPortfolio();
-  const cost = Math.round(qty * stock.price * 100) / 100;
+  const existingOrders = Array.isArray(current.orders) ? current.orders : [];
 
-  if (cost > current.cash) {
-    const deficit = Math.round((cost - current.cash) * 100) / 100;
+  // Idempotency check in Demo Mode
+  if (options.clientRequestId) {
+    const dup = existingOrders.find((o) => o.clientRequestId === options.clientRequestId);
+    if (dup) return { ok: true, duplicate: true, order: dup };
+  }
+
+  const { reservedCash } = getLocalPendingReservations(existingOrders);
+  const availableCash = Math.round(Math.max(0, current.cash - reservedCash) * 100) / 100;
+
+  const shouldFill = orderType === 'MARKET' || stock.price <= limitPrice;
+  const orderPrice = shouldFill ? stock.price : limitPrice;
+  const cost = Math.round(qty * orderPrice * 100) / 100;
+
+  if (cost > availableCash) {
+    const deficit = Math.round((cost - availableCash) * 100) / 100;
     return {
       ok: false,
-      error: `Insufficient virtual cash. Order requires ₹${cost.toLocaleString('en-IN')}, but available balance is ₹${current.cash.toLocaleString('en-IN')} (short by ₹${deficit.toLocaleString('en-IN')}).`,
+      error: `Insufficient virtual cash. Order requires ₹${cost.toLocaleString('en-IN')}, but available balance is ₹${availableCash.toLocaleString('en-IN')} (short by ₹${deficit.toLocaleString('en-IN')}).`,
     };
+  }
+
+  const nowIso = new Date().toISOString();
+  const nowIst = formatNowIst(nowIso);
+  const orderId = generateLocalOrderId();
+
+  if (!shouldFill) {
+    const pendingOrder = {
+      orderId,
+      clientRequestId: options.clientRequestId || null,
+      side: 'BUY',
+      orderType: 'LIMIT',
+      symbol: stock.symbol,
+      name: stock.name,
+      qty,
+      limitPrice,
+      executionPrice: null,
+      orderPrice: limitPrice,
+      totalAmount: cost,
+      charges: 0,
+      status: 'PENDING',
+      statusReason: `Waiting for price (₹${stock.price.toLocaleString('en-IN')}) to reach ≤ ₹${limitPrice.toLocaleString('en-IN')}`,
+      realizedPnl: null,
+      priceSource: 'Demo Sandbox',
+      dataType: 'SIMULATED',
+      createdAt: nowIso,
+      createdAtIst: nowIst,
+      executedAt: null,
+      executedAtIst: null,
+      cancelledAt: null,
+    };
+    savePortfolio({
+      ...current,
+      orders: [pendingOrder, ...existingOrders].slice(0, 300),
+    });
+    return { ok: true, order: pendingOrder, transaction: null };
   }
 
   // Update or insert holding
@@ -194,7 +304,9 @@ export function buyStock(symbol, quantity) {
 
   const transaction = {
     id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toISOString(),
+    orderId,
+    orderType,
+    timestamp: nowIso,
     type: 'BUY',
     symbol: stock.symbol,
     name: stock.name,
@@ -203,7 +315,31 @@ export function buyStock(symbol, quantity) {
     total: cost,
   };
 
-  // Compute snapshot total portfolio value
+  const filledOrder = {
+    orderId,
+    clientRequestId: options.clientRequestId || null,
+    side: 'BUY',
+    orderType,
+    symbol: stock.symbol,
+    name: stock.name,
+    qty,
+    limitPrice,
+    executionPrice: stock.price,
+    orderPrice: stock.price,
+    totalAmount: cost,
+    charges: 0,
+    status: 'FILLED',
+    statusReason: `${orderType} buy executed at ₹${stock.price.toLocaleString('en-IN')}`,
+    realizedPnl: null,
+    priceSource: 'Demo Sandbox',
+    dataType: 'SIMULATED',
+    createdAt: nowIso,
+    createdAtIst: nowIst,
+    executedAt: nowIso,
+    executedAtIst: nowIst,
+    cancelledAt: null,
+  };
+
   const stockMap = new Map(STOCKS.map((s) => [s.symbol, s]));
   const holdingsVal = updatedHoldings.reduce((sum, h) => {
     const s = stockMap.get(h.symbol);
@@ -211,31 +347,25 @@ export function buyStock(symbol, quantity) {
   }, 0);
   const totalValue = Math.round((newCash + holdingsVal) * 100) / 100;
 
-  const newSnapshot = {
-    timestamp: transaction.timestamp,
-    totalValue,
-  };
+  const updatedSnapshots = [...(current.snapshots || []), { timestamp: nowIso, totalValue }].slice(-60);
 
-  const updatedSnapshots = [...(current.snapshots || []), newSnapshot].slice(-60);
-
-  const newPortfolio = {
+  savePortfolio({
     cash: newCash,
     holdings: updatedHoldings,
     transactions: [transaction, ...(current.transactions || [])],
+    orders: [filledOrder, ...existingOrders].slice(0, 300),
     snapshots: updatedSnapshots,
-  };
-
-  savePortfolio(newPortfolio);
-  return { ok: true, transaction };
+  });
+  return { ok: true, order: filledOrder, transaction };
 }
 
 /**
- * Executes a simulated SELL order
+ * Executes a simulated SELL order (MARKET or LIMIT) in Demo Mode.
  * @param {string} symbol
  * @param {number|string} quantity
- * @returns {{ ok: boolean, transaction?: object, error?: string }}
+ * @param {{ orderType?: 'MARKET'|'LIMIT', limitPrice?: number|null, clientRequestId?: string }} [options]
  */
-export function sellStock(symbol, quantity) {
+export function sellStock(symbol, quantity, options = {}) {
   const validation = validateQuantity(quantity);
   if (!validation.valid) {
     return { ok: false, error: validation.error };
@@ -246,12 +376,32 @@ export function sellStock(symbol, quantity) {
     return { ok: false, error: 'Stock symbol is required.' };
   }
 
+  const orderType =
+    typeof options.orderType === 'string' && options.orderType.toUpperCase() === 'LIMIT'
+      ? 'LIMIT'
+      : 'MARKET';
+  let limitPrice = null;
+  if (orderType === 'LIMIT') {
+    const parsedLimit = Number(options.limitPrice);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      return { ok: false, error: 'Limit price must be a positive number.' };
+    }
+    limitPrice = Math.round(parsedLimit * 100) / 100;
+  }
+
   const stock = STOCKS.find((s) => s.symbol.toUpperCase() === String(symbol).toUpperCase());
   if (!stock) {
     return { ok: false, error: `Stock symbol "${symbol}" was not found in the demo universe.` };
   }
 
   const current = getPortfolio();
+  const existingOrders = Array.isArray(current.orders) ? current.orders : [];
+
+  if (options.clientRequestId) {
+    const dup = existingOrders.find((o) => o.clientRequestId === options.clientRequestId);
+    if (dup) return { ok: true, duplicate: true, order: dup };
+  }
+
   const holdingIndex = current.holdings.findIndex(
     (h) => h.symbol.toUpperCase() === stock.symbol.toUpperCase()
   );
@@ -261,11 +411,56 @@ export function sellStock(symbol, quantity) {
   }
 
   const holding = current.holdings[holdingIndex];
-  if (qty > holding.qty) {
+  const { reservedSellQty } = getLocalPendingReservations(existingOrders);
+  const lockedQty = reservedSellQty.get(stock.symbol) || 0;
+  const sellableQty = Math.max(0, holding.qty - lockedQty);
+
+  if (qty > sellableQty) {
     return {
       ok: false,
-      error: `Cannot sell ${qty} shares. You currently own ${holding.qty} ${holding.qty === 1 ? 'share' : 'shares'} of ${stock.symbol}.`,
+      error:
+        lockedQty > 0
+          ? `Cannot sell ${qty} shares. You own ${holding.qty} (${lockedQty} reserved in pending sell orders, ${sellableQty} available).`
+          : `Cannot sell ${qty} shares. You currently own ${holding.qty} ${holding.qty === 1 ? 'share' : 'shares'} of ${stock.symbol}.`,
     };
+  }
+
+  const shouldFill = orderType === 'MARKET' || stock.price >= limitPrice;
+  const nowIso = new Date().toISOString();
+  const nowIst = formatNowIst(nowIso);
+  const orderId = generateLocalOrderId();
+
+  if (!shouldFill) {
+    const pendingTotal = Math.round(qty * limitPrice * 100) / 100;
+    const pendingOrder = {
+      orderId,
+      clientRequestId: options.clientRequestId || null,
+      side: 'SELL',
+      orderType: 'LIMIT',
+      symbol: stock.symbol,
+      name: stock.name,
+      qty,
+      limitPrice,
+      executionPrice: null,
+      orderPrice: limitPrice,
+      totalAmount: pendingTotal,
+      charges: 0,
+      status: 'PENDING',
+      statusReason: `Waiting for price (₹${stock.price.toLocaleString('en-IN')}) to reach ≥ ₹${limitPrice.toLocaleString('en-IN')}`,
+      realizedPnl: null,
+      priceSource: 'Demo Sandbox',
+      dataType: 'SIMULATED',
+      createdAt: nowIso,
+      createdAtIst: nowIst,
+      executedAt: null,
+      executedAtIst: null,
+      cancelledAt: null,
+    };
+    savePortfolio({
+      ...current,
+      orders: [pendingOrder, ...existingOrders].slice(0, 300),
+    });
+    return { ok: true, order: pendingOrder, transaction: null };
   }
 
   const sellTotal = Math.round(qty * stock.price * 100) / 100;
@@ -275,10 +470,8 @@ export function sellStock(symbol, quantity) {
 
   let updatedHoldings = [...current.holdings];
   if (qty === holding.qty) {
-    // Completely sold out
     updatedHoldings.splice(holdingIndex, 1);
   } else {
-    // Partial sell: keep original avgPrice
     updatedHoldings[holdingIndex] = {
       ...holding,
       qty: holding.qty - qty,
@@ -287,7 +480,9 @@ export function sellStock(symbol, quantity) {
 
   const transaction = {
     id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toISOString(),
+    orderId,
+    orderType,
+    timestamp: nowIso,
     type: 'SELL',
     symbol: stock.symbol,
     name: stock.name,
@@ -297,7 +492,31 @@ export function sellStock(symbol, quantity) {
     realizedPnl,
   };
 
-  // Compute snapshot total portfolio value
+  const filledOrder = {
+    orderId,
+    clientRequestId: options.clientRequestId || null,
+    side: 'SELL',
+    orderType,
+    symbol: stock.symbol,
+    name: stock.name,
+    qty,
+    limitPrice,
+    executionPrice: stock.price,
+    orderPrice: stock.price,
+    totalAmount: sellTotal,
+    charges: 0,
+    status: 'FILLED',
+    statusReason: `${orderType} sell executed at ₹${stock.price.toLocaleString('en-IN')}`,
+    realizedPnl,
+    priceSource: 'Demo Sandbox',
+    dataType: 'SIMULATED',
+    createdAt: nowIso,
+    createdAtIst: nowIst,
+    executedAt: nowIso,
+    executedAtIst: nowIst,
+    cancelledAt: null,
+  };
+
   const stockMap = new Map(STOCKS.map((s) => [s.symbol, s]));
   const holdingsVal = updatedHoldings.reduce((sum, h) => {
     const s = stockMap.get(h.symbol);
@@ -305,40 +524,62 @@ export function sellStock(symbol, quantity) {
   }, 0);
   const totalValue = Math.round((newCash + holdingsVal) * 100) / 100;
 
-  const newSnapshot = {
-    timestamp: transaction.timestamp,
-    totalValue,
-  };
+  const updatedSnapshots = [...(current.snapshots || []), { timestamp: nowIso, totalValue }].slice(-60);
 
-  const updatedSnapshots = [...(current.snapshots || []), newSnapshot].slice(-60);
-
-  const newPortfolio = {
+  savePortfolio({
     cash: newCash,
     holdings: updatedHoldings,
     transactions: [transaction, ...(current.transactions || [])],
+    orders: [filledOrder, ...existingOrders].slice(0, 300),
     snapshots: updatedSnapshots,
-  };
-
-  savePortfolio(newPortfolio);
-  return { ok: true, transaction };
+  });
+  return { ok: true, order: filledOrder, transaction };
 }
 
 /**
- * Executes a BUY order via the backend REST API for authenticated users,
+ * Cancels a PENDING limit order in Demo Mode.
+ */
+export function cancelOrderLocal(orderId) {
+  const current = getPortfolio();
+  const orders = [...(current.orders || [])];
+  const idx = orders.findIndex((o) => o.orderId === orderId);
+  if (idx === -1) return { ok: false, error: `Order "${orderId}" was not found.` };
+  if (orders[idx].status !== 'PENDING') {
+    return { ok: false, error: `Only PENDING orders can be cancelled.` };
+  }
+  orders[idx] = {
+    ...orders[idx],
+    status: 'CANCELLED',
+    statusReason: 'Cancelled by user',
+    cancelledAt: new Date().toISOString(),
+  };
+  savePortfolio({ ...current, orders });
+  return { ok: true, order: orders[idx] };
+}
+
+/**
+ * Executes a BUY order via the backend REST API for authenticated users
+ * (server resolves authoritative market price — client price is never sent),
  * or locally for Demo Mode.
  */
-export async function buyStockAsync(symbol, quantity) {
+export async function buyStockAsync(symbol, quantity, options = {}) {
   if (getWorkspaceMode() !== 'authenticated') {
-    return buyStock(symbol, quantity);
+    return buyStock(symbol, quantity, options);
   }
 
-  const stock = STOCKS.find((s) => s.symbol.toUpperCase() === String(symbol).toUpperCase());
+  const orderType =
+    typeof options.orderType === 'string' && options.orderType.toUpperCase() === 'LIMIT'
+      ? 'LIMIT'
+      : 'MARKET';
+
   const res = await apiRequest('/api/portfolio/buy', {
     method: 'POST',
     body: {
       symbol: String(symbol || '').trim().toUpperCase(),
       quantity: Number(quantity),
-      ...(stock && typeof stock.price === 'number' ? { price: stock.price } : {}),
+      orderType,
+      ...(orderType === 'LIMIT' ? { limitPrice: Number(options.limitPrice) } : {}),
+      ...(options.clientRequestId ? { clientRequestId: options.clientRequestId } : {}),
     },
   });
 
@@ -351,6 +592,8 @@ export async function buyStockAsync(symbol, quantity) {
   }
   return {
     ok: true,
+    duplicate: Boolean(res.data?.duplicate),
+    order: res.data?.order,
     transaction: res.data?.transaction,
     portfolio: res.data?.portfolio,
     summary: res.data?.summary,
@@ -358,21 +601,28 @@ export async function buyStockAsync(symbol, quantity) {
 }
 
 /**
- * Executes a SELL order via the backend REST API for authenticated users,
+ * Executes a SELL order via the backend REST API for authenticated users
+ * (server resolves authoritative market price — client price is never sent),
  * or locally for Demo Mode.
  */
-export async function sellStockAsync(symbol, quantity) {
+export async function sellStockAsync(symbol, quantity, options = {}) {
   if (getWorkspaceMode() !== 'authenticated') {
-    return sellStock(symbol, quantity);
+    return sellStock(symbol, quantity, options);
   }
 
-  const stock = STOCKS.find((s) => s.symbol.toUpperCase() === String(symbol).toUpperCase());
+  const orderType =
+    typeof options.orderType === 'string' && options.orderType.toUpperCase() === 'LIMIT'
+      ? 'LIMIT'
+      : 'MARKET';
+
   const res = await apiRequest('/api/portfolio/sell', {
     method: 'POST',
     body: {
       symbol: String(symbol || '').trim().toUpperCase(),
       quantity: Number(quantity),
-      ...(stock && typeof stock.price === 'number' ? { price: stock.price } : {}),
+      orderType,
+      ...(orderType === 'LIMIT' ? { limitPrice: Number(options.limitPrice) } : {}),
+      ...(options.clientRequestId ? { clientRequestId: options.clientRequestId } : {}),
     },
   });
 
@@ -385,7 +635,37 @@ export async function sellStockAsync(symbol, quantity) {
   }
   return {
     ok: true,
+    duplicate: Boolean(res.data?.duplicate),
+    order: res.data?.order,
     transaction: res.data?.transaction,
+    portfolio: res.data?.portfolio,
+    summary: res.data?.summary,
+  };
+}
+
+/**
+ * Cancels a PENDING limit order via the backend REST API for authenticated users,
+ * or locally for Demo Mode.
+ */
+export async function cancelOrderAsync(orderId) {
+  if (getWorkspaceMode() !== 'authenticated') {
+    return cancelOrderLocal(orderId);
+  }
+
+  const res = await apiRequest(`/api/portfolio/orders/${encodeURIComponent(orderId)}/cancel`, {
+    method: 'POST',
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Failed to cancel order.' };
+  }
+
+  if (res.data?.portfolio) {
+    replaceActivePortfolioFromServer(res.data.portfolio);
+  }
+  return {
+    ok: true,
+    order: res.data?.order,
     portfolio: res.data?.portfolio,
     summary: res.data?.summary,
   };
@@ -567,8 +847,15 @@ export function computePortfolioMetrics(portfolioState) {
         : 0,
   }));
 
+  const orders = Array.isArray(portfolio.orders) ? portfolio.orders : [];
+  const { reservedCash, reservedSellQty } = getLocalPendingReservations(orders);
+  const availableCash = Math.round(Math.max(0, cash - reservedCash) * 100) / 100;
+
   return {
     cash,
+    reservedCash,
+    availableCash,
+    reservedSellQty,
     investedAmount: totalInvestedCost,
     holdingsValue: totalHoldingsValue,
     totalPortfolioValue,
@@ -588,6 +875,8 @@ export function computePortfolioMetrics(portfolioState) {
     hasHoldings: holdingsWithAllocation.length > 0,
     transactions,
     hasTransactions: transactions.length > 0,
+    orders,
+    pendingOrdersCount: orders.filter((o) => o?.status === 'PENDING').length,
     snapshots: portfolio.snapshots || [],
   };
 }

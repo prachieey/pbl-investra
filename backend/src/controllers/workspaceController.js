@@ -92,10 +92,14 @@ export async function updatePortfolio(req, res, next) {
       : [{ timestamp: new Date().toISOString(), totalValue: INITIAL_USER_CASH }];
 
     const workspace = await getOrCreateWorkspace(req.userId);
+    const existingOrders = Array.isArray(workspace.portfolio?.orders)
+      ? workspace.portfolio.orders
+      : [];
     workspace.portfolio = {
       cash: Math.round(incoming.cash * 100) / 100,
       holdings,
       transactions,
+      orders: Array.isArray(incoming.orders) ? incoming.orders.slice(0, 300) : existingOrders,
       snapshots,
     };
     await workspace.save();

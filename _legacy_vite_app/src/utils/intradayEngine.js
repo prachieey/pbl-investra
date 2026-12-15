@@ -288,9 +288,28 @@ function aggregateCandles(candles1m, intervalMinutes) {
   return out;
 }
 
+function formatIstDateTime(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return null;
+  const formatted = new Intl.DateTimeFormat('en-IN', {
+    timeZone: IST_TIMEZONE,
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(d);
+  return `${formatted} IST`;
+}
+
 export function buildLocalIntradayPayload(symbol, interval = '5m') {
   const stock = STOCKS.find((s) => s.symbol.toUpperCase() === String(symbol).toUpperCase()) || STOCKS[0];
-  const sessionInfo = resolveNseSessionInfo(new Date());
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const currentTimeIst = formatIstDateTime(now);
+  const sessionInfo = resolveNseSessionInfo(now);
   const intervalMinutes = Number.parseInt(interval, 10) || 5;
   const candles1m = generateLocal1mCandles(stock, sessionInfo.sessionDate);
   const candles = aggregateCandles(candles1m, intervalMinutes);
@@ -313,14 +332,36 @@ export function buildLocalIntradayPayload(symbol, interval = '5m') {
     interval,
     intervalMinutes,
     timezone: sessionInfo.timezone,
+    todayIst: sessionInfo.todayIst,
     sessionDate: sessionInfo.sessionDate,
     sessionWindow: sessionInfo.sessionWindow,
     isTradingDay: sessionInfo.isTradingDay,
     isMarketOpen: sessionInfo.isMarketOpen,
+    marketStatus: sessionInfo.isMarketOpen ? 'OPEN' : 'CLOSED',
     holidayReason: sessionInfo.holidayReason,
     marketStatusLabel: sessionInfo.marketStatusLabel,
+    todayDataAvailable: true,
+    unavailableMessage: null,
     dataMode: 'SIMULATED',
-    dataSourceLabel: 'SIMULATED · Deterministic NSE Session',
+    dataSourceLabel: 'SIMULATED · Deterministic Preview (Not Exchange Data)',
+    providerName: 'Investra Deterministic Simulator (Not Exchange Data)',
+    marketDataStatus: {
+      dataType: 'SIMULATED',
+      providerName: 'Investra Deterministic Simulator (Not Exchange Data)',
+      marketStatus: sessionInfo.isMarketOpen ? 'OPEN' : 'CLOSED',
+      marketStatusDetail: sessionInfo.marketStatusLabel,
+      currentTimeIst,
+      lastUpdatedIso: nowIso,
+      lastUpdatedIst: currentTimeIst,
+      latestCandleTimestampIso: last?.timestamp || null,
+      latestCandleTimeIst: last ? `${last.timeIst} IST (${sessionInfo.sessionDate})` : null,
+      latestMarketTimestampIso: null,
+      dataDelayMinutes: null,
+      dataDelaySeconds: null,
+      dataDelayLabel: 'N/A (Simulated Data)',
+      todayDataAvailable: true,
+      isSimulated: true,
+    },
     prevClose,
     open: round2(sessionOpen),
     currentPrice: round2(currentPrice),
@@ -333,27 +374,99 @@ export function buildLocalIntradayPayload(symbol, interval = '5m') {
   };
 }
 
+function buildUnavailablePayload(symbol, interval, errorMessage) {
+  const stock = STOCKS.find((s) => s.symbol.toUpperCase() === String(symbol).toUpperCase()) || STOCKS[0];
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const currentTimeIst = formatIstDateTime(now);
+  const sessionInfo = resolveNseSessionInfo(now);
+
+  return {
+    ok: true,
+    symbol: stock.symbol,
+    name: stock.name,
+    sector: stock.sector,
+    interval,
+    intervalMinutes: Number.parseInt(interval, 10) || 5,
+    timezone: sessionInfo.timezone,
+    todayIst: sessionInfo.todayIst,
+    sessionDate: sessionInfo.todayIst,
+    sessionWindow: sessionInfo.sessionWindow,
+    isTradingDay: sessionInfo.isTradingDay,
+    isMarketOpen: sessionInfo.isMarketOpen,
+    marketStatus: sessionInfo.isMarketOpen ? 'OPEN' : 'CLOSED',
+    holidayReason: sessionInfo.holidayReason,
+    marketStatusLabel: sessionInfo.marketStatusLabel,
+    todayDataAvailable: false,
+    unavailableMessage: `Today's market data unavailable — ${errorMessage || 'Unable to reach market data API.'}`,
+    dataMode: 'UNAVAILABLE',
+    dataSourceLabel: 'UNAVAILABLE · Yahoo Finance (NSE / NSI)',
+    providerName: 'Yahoo Finance (NSE / NSI)',
+    marketDataStatus: {
+      dataType: 'UNAVAILABLE',
+      providerName: 'Yahoo Finance (NSE / NSI)',
+      marketStatus: sessionInfo.isMarketOpen ? 'OPEN' : 'CLOSED',
+      marketStatusDetail: sessionInfo.marketStatusLabel,
+      currentTimeIst,
+      lastUpdatedIso: nowIso,
+      lastUpdatedIst: currentTimeIst,
+      latestCandleTimestampIso: null,
+      latestCandleTimeIst: null,
+      latestMarketTimestampIso: null,
+      dataDelayMinutes: null,
+      dataDelaySeconds: null,
+      dataDelayLabel: 'Delay unknown',
+      todayDataAvailable: false,
+      isSimulated: false,
+    },
+    prevClose: round2(stock.previousClose ?? stock.price),
+    open: null,
+    currentPrice: round2(stock.price),
+    dayHigh: null,
+    dayLow: null,
+    change: round2(stock.change ?? 0),
+    changePercent: round2(stock.changePercent ?? 0),
+    candleCount: 0,
+    candles: [],
+  };
+}
+
 /**
- * Fetches intraday OHLCV candles from the backend API first; falls back to the
- * identical deterministic local generator if the backend is unreachable.
+ * Fetches CURRENT TRADING DAY intraday OHLCV candles from the backend API.
+ * - In default `live` mode: NEVER silently replaces missing/failed exchange data with
+ *   simulated or previous-day candles; returns an explicit `UNAVAILABLE` payload instead.
+ * - In explicit `simulated` mode: returns deterministic simulated candles clearly labeled SIMULATED.
  */
-export async function fetchIntradayCandles(symbol, interval = '5m', signal) {
+export async function fetchIntradayCandles(symbol, interval = '5m', options = {}) {
+  const opts =
+    options && typeof options === 'object' && 'aborted' in options
+      ? { signal: options }
+      : options || {};
+  const { mode = 'live', refresh = false, signal } = opts;
+
   const safeSymbol = String(symbol || 'RELIANCE').trim().toUpperCase();
   const safeInterval = ALLOWED_INTERVALS.includes(interval) ? interval : '5m';
+  const safeMode = mode === 'simulated' ? 'simulated' : 'live';
+  const qs = `interval=${encodeURIComponent(safeInterval)}&mode=${encodeURIComponent(safeMode)}${
+    refresh ? '&refresh=1' : ''
+  }`;
 
-  const res = await apiRequest(
-    `/api/market/intraday/${encodeURIComponent(safeSymbol)}?interval=${encodeURIComponent(safeInterval)}`,
-    { signal }
-  );
+  const res = await apiRequest(`/api/market/intraday/${encodeURIComponent(safeSymbol)}?${qs}`, {
+    signal,
+  });
 
-  if (res.ok && res.data?.ok && Array.isArray(res.data.candles) && res.data.candles.length > 0) {
+  if (res.ok && res.data?.ok) {
     return res.data;
   }
   if (res.aborted) {
     return null;
   }
 
-  return buildLocalIntradayPayload(safeSymbol, safeInterval);
+  if (safeMode === 'simulated') {
+    return buildLocalIntradayPayload(safeSymbol, safeInterval);
+  }
+
+  return buildUnavailablePayload(safeSymbol, safeInterval, res.error);
 }
 
 /**

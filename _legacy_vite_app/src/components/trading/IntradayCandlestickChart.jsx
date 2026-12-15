@@ -1,13 +1,19 @@
 /**
  * Intraday OHLC Candlestick Chart (`src/components/trading/IntradayCandlestickChart.jsx`)
  *
- * Renders an interactive, responsive NSE intraday OHLC candlestick chart (09:15–15:30 IST):
+ * Renders an interactive, responsive CURRENT TRADING DAY NSE intraday OHLC candlestick chart
+ * (09:15 AM IST up to the latest available candle):
  *   - Supports 1m, 5m, and 15m candle intervals
  *   - Green candles when Close > Open (#22C55E), Red candles when Close < Open (#FF5C70)
- *   - Draws high-low wicks and open-close bodies via Recharts custom Bar shape on [low, high]
- *   - Subtle volume histogram along the bottom axis
- *   - Tooltip showing IST timestamp, Open, High, Low, Close, candle change %, and volume
- *   - Clear data provenance badge (REAL / DELAYED / HISTORICAL / SIMULATED)
+ *   - Displays a visible Market Data Delay & Status Indicator near the chart showing:
+ *       * Data Type (REAL-TIME / DELAYED / HISTORICAL / SIMULATED / UNAVAILABLE)
+ *       * Market Status (OPEN / CLOSED)
+ *       * Dynamic Data Delay in minutes (Current IST Time - Latest Market Data Timestamp)
+ *       * Last Updated (exact date & time in IST)
+ *       * Latest Available Candle Time (IST)
+ *       * Data Provider Name
+ *   - Never displays previous-day candles as today's data; shows "Today's market data unavailable"
+ *     when current-day data is not yet available (pre-market, weekend, holiday, or provider error).
  */
 
 import React, { useMemo } from 'react';
@@ -22,7 +28,7 @@ import {
   ReferenceLine,
   ResponsiveContainer,
 } from 'recharts';
-import { Clock, AlertCircle } from 'lucide-react';
+import { Clock, AlertCircle, RefreshCw, Activity, Radio, FlaskConical } from 'lucide-react';
 import { formatINR, formatPercent } from '../../utils/format.js';
 
 const BULLISH_COLOR = '#22C55E';
@@ -37,12 +43,6 @@ function formatVolume(vol) {
   return String(Math.round(vol));
 }
 
-/**
- * Custom Recharts Bar shape that renders a true OHLC candlestick:
- * Uses Recharts' native [low, high] range bar geometry (x, y, width, height)
- * so wick top = y (high), wick bottom = y + height (low), and open/close are
- * interpolated linearly between high and low.
- */
 function CandlestickShape(props) {
   const { x, y, width, height, payload } = props;
   if (!payload || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width)) {
@@ -82,7 +82,6 @@ function CandlestickShape(props) {
 
   return (
     <g>
-      {/* High-Low Wick */}
       <line
         x1={wickX}
         y1={y}
@@ -92,7 +91,6 @@ function CandlestickShape(props) {
         strokeWidth={1.25}
         strokeLinecap="round"
       />
-      {/* Open-Close Body */}
       <rect
         x={bodyX}
         y={bodyTop}
@@ -160,24 +158,27 @@ function CandlestickTooltip({ active, payload, sessionDate }) {
   );
 }
 
-const DATA_MODE_STYLES = {
-  REAL: 'bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]',
+const DATA_TYPE_STYLES = {
+  'REAL-TIME': 'bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]',
   DELAYED: 'bg-[#3C7BEA]/15 border-[#3C7BEA]/35 text-[#6C9CF5]',
   HISTORICAL: 'bg-[#F5B84B]/12 border-[#F5B84B]/30 text-[#F5B84B]',
-  SIMULATED: 'bg-white/[0.05] border-white/[0.12] text-[#A3ADC2]',
+  SIMULATED: 'bg-[#A855F7]/15 border-[#A855F7]/35 text-[#C084FC]',
+  UNAVAILABLE: 'bg-[#FF5C70]/12 border-[#FF5C70]/30 text-[#FF5C70]',
 };
 
 export function IntradayCandlestickChart({
   data,
   interval,
   onIntervalChange,
+  dataModePreference = 'live',
+  onToggleSimulation,
+  onRefresh,
   loading = false,
 }) {
   const candles = useMemo(() => {
     if (!data?.candles || !Array.isArray(data.candles)) return [];
     return data.candles.map((c) => ({
       ...c,
-      // Recharts native ranged bar array [low, high]
       hlRange: [c.low, c.high],
     }));
   }, [data]);
@@ -196,13 +197,11 @@ export function IntradayCandlestickChart({
       if (c.volume > maxVol) maxVol = c.volume;
     }
 
-    const span = Math.max(maxHigh - minLow, maxHigh * 0.005);
-    // Reserve ~24% bottom space so volume histogram never obscures candle wicks
+    const span = Math.max(maxHigh - minLow, maxHigh * 0.004);
     const lowBound = Math.max(0, minLow - span * 0.28);
     const highBound = maxHigh + span * 0.08;
 
-    // Pick clean hourly IST ticks along 09:15–15:30
-    const preferredTicks = ['09:15', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00'];
+    const preferredTicks = ['09:15', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '15:30'];
     const availableTimes = new Set(candles.map((c) => c.timeIst));
     const ticks = preferredTicks.filter((t) => availableTimes.has(t));
     const lastTime = candles[candles.length - 1]?.timeIst;
@@ -217,15 +216,18 @@ export function IntradayCandlestickChart({
     };
   }, [candles]);
 
-  const dataMode = data?.dataMode || 'SIMULATED';
-  const modeStyle = DATA_MODE_STYLES[dataMode] || DATA_MODE_STYLES.SIMULATED;
+  const status = data?.marketDataStatus || null;
+  const dataType = status?.dataType || data?.dataMode || 'UNAVAILABLE';
+  const typeStyle = DATA_TYPE_STYLES[dataType] || DATA_TYPE_STYLES.UNAVAILABLE;
+  const isMarketOpen = (status?.marketStatus || data?.marketStatus) === 'OPEN';
   const isPositive = (data?.change ?? 0) >= 0;
+  const isUnavailable = data && data.todayDataAvailable === false;
 
   return (
     <div className="space-y-3">
-      {/* Stock Intraday Header Strip */}
+      {/* Stock Price Header + Interval Selector + Manual Refresh */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <div className="flex items-baseline gap-2">
             <span className="font-mono text-sm font-bold text-[#F2F5FB]">
               {data?.symbol || '—'}
@@ -240,21 +242,32 @@ export function IntradayCandlestickChart({
                 }`}
               >
                 {isPositive ? '+' : ''}
-                {data.change?.toFixed(2)} ({formatPercent(data.changePercent)})
+                {Number(data.change ?? 0).toFixed(2)} ({formatPercent(data.changePercent ?? 0)})
               </span>
             )}
           </div>
 
           <span
-            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-mono text-[10px] tracking-tight ${modeStyle}`}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-semibold tracking-tight ${typeStyle}`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-current" />
-            {data?.dataSourceLabel || `${dataMode} · NSE Intraday`}
+            {dataType}
+          </span>
+
+          <span
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-mono text-[10px] font-semibold ${
+              isMarketOpen
+                ? 'bg-[#22C55E]/12 border-[#22C55E]/30 text-[#22C55E]'
+                : 'bg-white/[0.04] border-white/[0.1] text-[#A3ADC2]'
+            }`}
+          >
+            <Radio className="w-3 h-3" strokeWidth={1.8} />
+            MARKET {isMarketOpen ? 'OPEN' : 'CLOSED'}
           </span>
         </div>
 
-        {/* Candle Interval Selector: 1m | 5m | 15m */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        {/* Candle Interval Selector (1m | 5m | 15m) + Refresh */}
+        <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
           <span className="text-[10px] font-mono uppercase tracking-wider text-[#8A94AB]">
             Candle:
           </span>
@@ -274,51 +287,199 @@ export function IntradayCandlestickChart({
               </button>
             ))}
           </div>
+
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-[11px] font-mono text-[#A3ADC2] hover:text-[#F2F5FB] transition-colors disabled:opacity-50"
+              title="Refresh current-day intraday data now"
+            >
+              <RefreshCw
+                className={`w-3 h-3 ${loading ? 'animate-spin text-[#6C9CF5]' : ''}`}
+                strokeWidth={1.6}
+              />
+              <span>Refresh</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Session Metadata Bar (IST Timings + OHLC Summary + Holiday/Market Notice) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8A94AB] px-3 py-2 rounded-xl bg-white/[0.02] border border-white/[0.05]">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
-          <span>
-            O <strong className="text-[#F2F5FB] font-medium">{data ? formatINR(data.open, true) : '—'}</strong>
+      {/* VISIBLE MARKET DATA DELAY & PROVENANCE STATUS INDICATOR */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 p-3 rounded-xl bg-white/[0.025] border border-white/[0.07] font-mono text-[11px]">
+        <div className="space-y-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-[#6B7690] block">Data Type</span>
+          <span className="font-semibold text-[#F2F5FB] block truncate">{dataType}</span>
+        </div>
+
+        <div className="space-y-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-[#6B7690] block">
+            Market Status
           </span>
-          <span>
-            H <strong className="text-[#22C55E] font-medium">{data ? formatINR(data.dayHigh, true) : '—'}</strong>
-          </span>
-          <span>
-            L <strong className="text-[#FF5C70] font-medium">{data ? formatINR(data.dayLow, true) : '—'}</strong>
-          </span>
-          <span>
-            Prev Close{' '}
-            <strong className="text-[#A3ADC2] font-medium">
-              {data ? formatINR(data.prevClose, true) : '—'}
-            </strong>
+          <span
+            className={`font-semibold block truncate ${
+              isMarketOpen ? 'text-[#22C55E]' : 'text-[#A3ADC2]'
+            }`}
+            title={status?.marketStatusDetail || data?.marketStatusLabel || ''}
+          >
+            {status?.marketStatus || (isMarketOpen ? 'OPEN' : 'CLOSED')}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[10px] text-[#6C9CF5]">
-          <Clock className="w-3 h-3 shrink-0" strokeWidth={1.5} />
-          <span>
-            {data?.sessionDate || ''} · {data?.sessionWindow || '09:15–15:30 IST'}
+        <div className="space-y-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-[#6B7690] block">
+            Data Delay
+          </span>
+          <span
+            className="font-semibold text-[#F5B84B] block truncate tabular-nums"
+            title="Dynamically calculated: Current IST Time minus Latest Available Market Data Timestamp"
+          >
+            {status?.dataDelayLabel || 'Delay unknown'}
+          </span>
+        </div>
+
+        <div className="space-y-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-[#6B7690] block">
+            Latest Candle
+          </span>
+          <span className="text-[#F2F5FB] block truncate tabular-nums">
+            {status?.latestCandleTimeIst || 'Unavailable'}
+          </span>
+        </div>
+
+        <div className="space-y-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-[#6B7690] block">
+            Last Updated (IST)
+          </span>
+          <span className="text-[#A3ADC2] block truncate tabular-nums">
+            {status?.lastUpdatedIst || '—'}
+          </span>
+        </div>
+
+        <div className="space-y-0.5">
+          <span className="text-[9px] uppercase tracking-wider text-[#6B7690] block">
+            Data Provider
+          </span>
+          <span
+            className="text-[#6C9CF5] block truncate"
+            title={status?.providerName || data?.providerName || 'Yahoo Finance (NSE / NSI)'}
+          >
+            {status?.providerName || data?.providerName || 'Yahoo Finance (NSE / NSI)'}
           </span>
         </div>
       </div>
 
-      {data?.holidayReason && (
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F5B84B]/10 border border-[#F5B84B]/25 text-[11px] font-mono text-[#F5B84B]">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
-          <span>
-            {data.holidayReason} — Displaying latest trading session ({data.sessionDate}, 09:15–15:30 IST).
-          </span>
+      {/* Explicit Banner when Viewing Opt-In Simulated Preview */}
+      {dataModePreference === 'simulated' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#A855F7]/10 border border-[#A855F7]/30 text-[11px] font-mono text-[#E9D5FF]">
+          <div className="flex items-center gap-2">
+            <FlaskConical className="w-3.5 h-3.5 shrink-0 text-[#C084FC]" strokeWidth={1.6} />
+            <span>
+              <strong>SIMULATED PREVIEW:</strong> Deterministic candles anchored to snapshot prices
+              — not actual live NSE exchange data.
+            </span>
+          </div>
+          {onToggleSimulation && (
+            <button
+              type="button"
+              onClick={() => onToggleSimulation('live')}
+              className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-[#F2F5FB] text-[10px] font-semibold transition-colors"
+            >
+              Switch to Live Exchange Data
+            </button>
+          )}
         </div>
       )}
 
-      {/* Responsive OHLC Candlestick + Volume Chart */}
+      {/* Session OHLC Strip (only when candles are present) */}
+      {!isUnavailable && candles.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8A94AB] px-3 py-2 rounded-xl bg-white/[0.02] border border-white/[0.05]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+            <span>
+              O{' '}
+              <strong className="text-[#F2F5FB] font-medium">
+                {typeof data?.open === 'number' ? formatINR(data.open, true) : '—'}
+              </strong>
+            </span>
+            <span>
+              H{' '}
+              <strong className="text-[#22C55E] font-medium">
+                {typeof data?.dayHigh === 'number' ? formatINR(data.dayHigh, true) : '—'}
+              </strong>
+            </span>
+            <span>
+              L{' '}
+              <strong className="text-[#FF5C70] font-medium">
+                {typeof data?.dayLow === 'number' ? formatINR(data.dayLow, true) : '—'}
+              </strong>
+            </span>
+            <span>
+              Prev Close{' '}
+              <strong className="text-[#A3ADC2] font-medium">
+                {typeof data?.prevClose === 'number' ? formatINR(data.prevClose, true) : '—'}
+              </strong>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 text-[10px] text-[#6C9CF5]">
+            <Clock className="w-3 h-3 shrink-0" strokeWidth={1.5} />
+            <span>
+              {data?.sessionDate || ''} · {data?.sessionWindow || '09:15–15:30 IST'} ({candles.length}{' '}
+              candles)
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Chart Area OR Explicit "Today's market data unavailable" State */}
       <div className="w-full h-[300px] sm:h-[340px] relative">
-        {loading && !candles.length ? (
+        {loading && !data ? (
           <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[#8A94AB]">
-            Loading NSE intraday candles ({interval})...
+            Fetching current-day NSE intraday candles ({interval})...
+          </div>
+        ) : isUnavailable || candles.length === 0 ? (
+          <div className="w-full h-full rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col items-center justify-center text-center px-6 py-8 space-y-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#F5B84B]/12 border border-[#F5B84B]/30 flex items-center justify-center text-[#F5B84B]">
+              <AlertCircle className="w-5 h-5" strokeWidth={1.6} />
+            </div>
+
+            <div className="space-y-1 max-w-md">
+              <h3 className="font-serif text-lg text-[#F2F5FB]">
+                Today&apos;s market data unavailable
+              </h3>
+              <p className="text-xs text-[#A3ADC2] leading-relaxed">
+                {data?.unavailableMessage ||
+                  "Today's NSE intraday candles are not currently available from Yahoo Finance."}
+              </p>
+              <p className="text-[11px] font-mono text-[#6B7690] pt-1">
+                {status?.marketStatusDetail || data?.marketStatusLabel || 'NSE Session: 09:15–15:30 IST'} ·
+                Previous-day candles are intentionally not shown as today&apos;s data.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5 flex-wrap justify-center pt-1">
+              {onRefresh && (
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1558c9]/22 hover:bg-[#1558c9]/32 border border-[#3C7BEA]/40 text-xs font-mono text-[#F2F5FB] transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  Retry Live Fetch
+                </button>
+              )}
+              {onToggleSimulation && (
+                <button
+                  type="button"
+                  onClick={() => onToggleSimulation('simulated')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-mono text-[#A3ADC2] hover:text-[#F2F5FB] transition-colors"
+                >
+                  <FlaskConical className="w-3.5 h-3.5 text-[#C084FC]" strokeWidth={1.6} />
+                  Preview Deterministic Simulation
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
@@ -373,7 +534,6 @@ export function IntradayCandlestickChart({
                 />
               )}
 
-              {/* Subtle Intraday Volume Histogram along bottom */}
               <Bar
                 yAxisId="volume"
                 dataKey="volume"
@@ -383,12 +543,13 @@ export function IntradayCandlestickChart({
                 {candles.map((c, idx) => (
                   <Cell
                     key={`vol-${idx}`}
-                    fill={c.close >= c.open ? 'rgba(34, 197, 94, 0.22)' : 'rgba(255, 92, 112, 0.22)'}
+                    fill={
+                      c.close >= c.open ? 'rgba(34, 197, 94, 0.22)' : 'rgba(255, 92, 112, 0.22)'
+                    }
                   />
                 ))}
               </Bar>
 
-              {/* True OHLC Candlesticks (wick + body) */}
               <Bar
                 yAxisId="price"
                 dataKey="hlRange"
@@ -400,9 +561,9 @@ export function IntradayCandlestickChart({
         )}
       </div>
 
-      {/* Legend */}
+      {/* Footer Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[#6B7690]">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 flex-wrap">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-[#22C55E]" />
             Bullish (Close &gt; Open)
@@ -416,7 +577,10 @@ export function IntradayCandlestickChart({
             Prev Close
           </span>
         </div>
-        <span>NSE Equity Hours · 09:15 AM – 03:30 PM IST</span>
+        <span className="inline-flex items-center gap-1">
+          <Activity className="w-3 h-3 text-[#6C9CF5]" strokeWidth={1.5} />
+          Auto-refresh: 30s · Timezone: Asia/Kolkata (IST)
+        </span>
       </div>
     </div>
   );

@@ -10,6 +10,8 @@ import { requireAuth } from '../middleware/auth.js';
 import {
   getPortfolio,
   getTransactions,
+  getOrders,
+  cancelOrder,
   getPortfolioPerformance,
   buyStock,
   sellStock,
@@ -25,6 +27,8 @@ router.use(requireAuth);
 router.get('/', getPortfolio);
 router.get('/performance', getPortfolioPerformance);
 router.get('/transactions', getTransactions);
+router.get('/orders', getOrders);
+router.post('/orders/:orderId/cancel', cancelOrder);
 router.post('/buy', buyStock);
 router.post('/sell', sellStock);
 router.post('/reset', resetPortfolio);

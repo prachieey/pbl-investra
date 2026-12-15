@@ -49,6 +49,8 @@ import Modal from '../components/ui/Modal.jsx';
 import Toast from '../components/ui/Toast.jsx';
 import TradeJournalSection from '../components/trading/TradeJournalSection.jsx';
 import PortfolioPerformancePanel from '../components/trading/PortfolioPerformancePanel.jsx';
+import OrderExecutionModal from '../components/trading/OrderExecutionModal.jsx';
+import OrderHistorySection from '../components/trading/OrderHistorySection.jsx';
 
 const ALLOCATION_COLORS = [
   '#3C7BEA',
@@ -80,7 +82,7 @@ function AllocationTooltip({ active, payload }) {
 export function Trading() {
   const { version: marketVersion } = useMarketData();
   const [searchParams] = useSearchParams();
-  const { portfolio, metrics, buy, sell, resetPortfolio } = usePortfolio();
+  const { portfolio, metrics, isSubmitting, buy, sell, cancelOrder, resetPortfolio } = usePortfolio();
   const { user, isDemo } = useAuth();
   const [showV2Notice, setShowV2Notice] = useState(() => !hasSeenV2ResetNotice());
 
@@ -111,6 +113,83 @@ export function Trading() {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isResetOpen, setIsResetOpen] = useState(false);
   const [toast, setToast] = useState(null); // { message, type }
+  const [orderModal, setOrderModal] = useState({
+    isOpen: false,
+    side: 'BUY',
+    symbol: initialStock.symbol,
+    initialQty: '',
+    nonce: 0,
+  });
+
+  const openOrderModal = (side, symbol = selectedSymbol, initialQty = '') => {
+    setSelectedSymbol(symbol);
+    setOrderModal((prev) => ({
+      isOpen: true,
+      side,
+      symbol,
+      initialQty,
+      nonce: prev.nonce + 1,
+    }));
+  };
+
+  const handleExecuteModalOrder = async ({
+    side,
+    symbol,
+    quantity,
+    orderType: execOrderType,
+    limitPrice,
+    clientRequestId,
+  }) => {
+    const res =
+      side === 'BUY'
+        ? await buy(symbol, quantity, { orderType: execOrderType, limitPrice, clientRequestId })
+        : await sell(symbol, quantity, { orderType: execOrderType, limitPrice, clientRequestId });
+
+    if (res.ok) {
+      setOrderModal((prev) => ({ ...prev, isOpen: false }));
+      const ord = res.order;
+      if (ord?.status === 'PENDING') {
+        setToast({
+          type: 'info',
+          message: `Limit ${side} order ${ord.orderId} queued as PENDING for ${quantity} ${symbol} at ${formatINR(ord.limitPrice, true)}.`,
+        });
+      } else if (side === 'BUY') {
+        const execPx = ord?.executionPrice ?? res.transaction?.price ?? currentStock.price;
+        setToast({
+          type: 'success',
+          message: `Bought ${quantity} ${symbol} at ${formatINR(execPx, true)} (${ord?.orderId || 'FILLED'}).`,
+        });
+      } else {
+        const execPx = ord?.executionPrice ?? res.transaction?.price ?? currentStock.price;
+        const pnl = ord?.realizedPnl ?? res.transaction?.realizedPnl ?? 0;
+        const pnlText = pnl >= 0 ? `+${formatINR(pnl, true)}` : `-${formatINR(Math.abs(pnl), true)}`;
+        setToast({
+          type: 'success',
+          message: `Sold ${quantity} ${symbol} at ${formatINR(execPx, true)} · Realized P&L: ${pnlText} (${ord?.orderId || 'FILLED'}).`,
+        });
+      }
+    } else {
+      setToast({
+        type: 'error',
+        message: res.error || `Failed to place ${side} order.`,
+      });
+    }
+  };
+
+  const handleCancelOrder = async (orderId) => {
+    const res = await cancelOrder(orderId);
+    if (res.ok) {
+      setToast({
+        type: 'info',
+        message: `Pending order ${orderId} cancelled.`,
+      });
+    } else {
+      setToast({
+        type: 'error',
+        message: res.error || 'Failed to cancel order.',
+      });
+    }
+  };
 
   // Sync state if query string changes
   if (paramSymbol !== prevParam) {
@@ -209,15 +288,10 @@ export function Trading() {
     }
   };
 
-  // Pre-select stock for selling from Holdings table shortcut
+  // Pre-select stock and open dedicated SELL modal from Holdings table
   const handleSelectHoldingToSell = (symbol) => {
-    setSelectedSymbol(symbol);
-    setOrderType('SELL');
     const holding = metrics.holdings.find((h) => h.symbol === symbol);
-    if (holding) {
-      setQuantityInput(String(holding.qty));
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    openOrderModal('SELL', symbol, holding ? String(holding.qty) : '');
   };
 
   // Execute trade after confirmation
@@ -468,6 +542,31 @@ export function Trading() {
             </div>
             <DataTag type="simulated" label="Simulated order" />
           </div>
+
+          {/* Professional Separate BUY & SELL Modal Launchers (Market & Limit Orders) */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => openOrderModal('BUY', currentStock.symbol, quantityInput)}
+              className="py-2.5 px-3 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#030407] font-mono text-xs font-bold flex items-center justify-center gap-1.5 shadow-[0_4px_16px_rgba(34,197,94,0.25)] transition-all"
+            >
+              <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
+              <span>BUY {currentStock.symbol}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openOrderModal('SELL', currentStock.symbol, quantityInput)}
+              disabled={ownedShares === 0}
+              className="py-2.5 px-3 rounded-xl bg-[#FF5C70] hover:bg-[#E11D48] text-white font-mono text-xs font-bold flex items-center justify-center gap-1.5 shadow-[0_4px_16px_rgba(255,92,112,0.25)] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ArrowDownRight className="w-4 h-4" strokeWidth={2} />
+              <span>SELL {currentStock.symbol}</span>
+            </button>
+          </div>
+
+          <p className="text-[11px] font-mono text-[#8A94AB] text-center">
+            Opens full Market / Limit order panel with confirmation &amp; order tracking
+          </p>
 
           {/* Buy / Sell Segmented Toggle */}
           <div className="grid grid-cols-2 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06] text-xs font-mono font-medium">
@@ -819,12 +918,22 @@ export function Trading() {
                             </div>
                           </td>
                           <td className="py-3 px-3 text-center">
-                            <button
-                              onClick={() => handleSelectHoldingToSell(holding.symbol)}
-                              className="px-2.5 py-1 rounded-lg text-xs font-mono bg-[#FF5C70]/10 hover:bg-[#FF5C70]/20 text-[#FF5C70] border border-[#FF5C70]/20 transition-all"
-                            >
-                              Sell
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openOrderModal('BUY', holding.symbol)}
+                                className="px-2.5 py-1 rounded-lg text-xs font-mono bg-[#22C55E]/12 hover:bg-[#22C55E]/22 text-[#22C55E] border border-[#22C55E]/25 transition-all"
+                              >
+                                Buy
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectHoldingToSell(holding.symbol)}
+                                className="px-2.5 py-1 rounded-lg text-xs font-mono bg-[#FF5C70]/10 hover:bg-[#FF5C70]/20 text-[#FF5C70] border border-[#FF5C70]/20 transition-all"
+                              >
+                                Sell
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -906,6 +1015,13 @@ export function Trading() {
               </div>
             </Card>
           )}
+
+          {/* B2. PROFESSIONAL ORDER HISTORY & PENDING ORDERS */}
+          <OrderHistorySection
+            orders={metrics.orders || []}
+            onCancelOrder={handleCancelOrder}
+            isSubmitting={isSubmitting}
+          />
 
           {/* C. TRANSACTION HISTORY SECTION */}
           <Card hoverable={false} className="p-6 space-y-4">
@@ -1019,6 +1135,26 @@ export function Trading() {
           <TradeJournalSection />
         </div>
       </div>
+
+      {/* PROFESSIONAL BUY / SELL ORDER EXECUTION MODAL (MARKET & LIMIT) */}
+      {orderModal.isOpen && (
+        <OrderExecutionModal
+          key={`${orderModal.symbol}-${orderModal.side}-${orderModal.nonce}`}
+          isOpen={orderModal.isOpen}
+          onClose={() => setOrderModal((prev) => ({ ...prev, isOpen: false }))}
+          side={orderModal.side}
+          stock={STOCKS.find((s) => s.symbol === orderModal.symbol) || currentStock}
+          holding={
+            metrics.holdings.find(
+              (h) => h.symbol.toUpperCase() === orderModal.symbol.toUpperCase()
+            ) || null
+          }
+          metrics={metrics}
+          isSubmitting={isSubmitting}
+          onExecuteOrder={handleExecuteModalOrder}
+          initialQty={orderModal.initialQty}
+        />
+      )}
 
       {/* ORDER CONFIRMATION MODAL */}
       <Modal

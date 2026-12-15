@@ -27,6 +27,8 @@ const holdingSchema = new mongoose.Schema(
 const transactionSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
+    orderId: { type: String, default: null },
+    orderType: { type: String, enum: ['MARKET', 'LIMIT'], default: 'MARKET' },
     timestamp: { type: String, required: true },
     type: { type: String, enum: ['BUY', 'SELL'], required: true },
     symbol: { type: String, required: true, uppercase: true, trim: true },
@@ -35,6 +37,38 @@ const transactionSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     total: { type: Number, required: true, min: 0 },
     realizedPnl: { type: Number },
+  },
+  { _id: false }
+);
+
+const orderSchema = new mongoose.Schema(
+  {
+    orderId: { type: String, required: true },
+    clientRequestId: { type: String, default: null },
+    side: { type: String, enum: ['BUY', 'SELL'], required: true },
+    orderType: { type: String, enum: ['MARKET', 'LIMIT'], default: 'MARKET', required: true },
+    symbol: { type: String, required: true, uppercase: true, trim: true },
+    name: { type: String, default: '' },
+    qty: { type: Number, required: true, min: 1 },
+    limitPrice: { type: Number, default: null },
+    executionPrice: { type: Number, default: null },
+    orderPrice: { type: Number, required: true, min: 0 },
+    totalAmount: { type: Number, required: true, min: 0 },
+    charges: { type: Number, default: 0, min: 0 },
+    status: {
+      type: String,
+      enum: ['FILLED', 'PENDING', 'CANCELLED', 'REJECTED'],
+      required: true,
+    },
+    statusReason: { type: String, default: '' },
+    realizedPnl: { type: Number, default: null },
+    priceSource: { type: String, default: 'Yahoo Finance (NSE / NSI)' },
+    dataType: { type: String, default: 'DELAYED' },
+    createdAt: { type: String, required: true },
+    createdAtIst: { type: String, default: '' },
+    executedAt: { type: String, default: null },
+    executedAtIst: { type: String, default: null },
+    cancelledAt: { type: String, default: null },
   },
   { _id: false }
 );
@@ -80,6 +114,7 @@ const userWorkspaceSchema = new mongoose.Schema(
       cash: { type: Number, default: INITIAL_USER_CASH, min: 0 },
       holdings: { type: [holdingSchema], default: [] },
       transactions: { type: [transactionSchema], default: [] },
+      orders: { type: [orderSchema], default: [] },
       snapshots: {
         type: [snapshotSchema],
         default: () => [
@@ -123,6 +158,7 @@ userWorkspaceSchema.methods.toClientJSON = function toClientJSON() {
       cash: typeof this.portfolio?.cash === 'number' ? this.portfolio.cash : INITIAL_USER_CASH,
       holdings: Array.isArray(this.portfolio?.holdings) ? this.portfolio.holdings : [],
       transactions: Array.isArray(this.portfolio?.transactions) ? this.portfolio.transactions : [],
+      orders: Array.isArray(this.portfolio?.orders) ? this.portfolio.orders : [],
       snapshots:
         Array.isArray(this.portfolio?.snapshots) && this.portfolio.snapshots.length > 0
           ? this.portfolio.snapshots
@@ -145,6 +181,7 @@ export async function getOrCreateWorkspace(userId) {
         cash: INITIAL_USER_CASH,
         holdings: [],
         transactions: [],
+        orders: [],
         snapshots: [{ timestamp: new Date().toISOString(), totalValue: INITIAL_USER_CASH }],
       },
       watchlist: [],

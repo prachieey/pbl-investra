@@ -97,11 +97,13 @@ export function PortfolioPerformancePanel({
   const [timeframe, setTimeframe] = useState('1D'); // '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL'
   const [interval, setInterval] = useState('5m'); // '1m' | '5m' | '15m'
   const [intradayView, setIntradayView] = useState('candles'); // 'candles' | 'portfolio'
+  const [dataModePreference, setDataModePreference] = useState('live'); // 'live' | 'simulated'
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const [candleState, setCandleState] = useState({ key: '', data: null });
   const [perfState, setPerfState] = useState({ key: '', data: null });
 
-  const candleRequestKey = `${selectedSymbol}:${interval}:${marketVersion}`;
+  const candleRequestKey = `${selectedSymbol}:${interval}:${dataModePreference}:${marketVersion}:${refreshTick}`;
   const candleData = candleState.data;
   const candleLoading = timeframe === '1D' && candleState.key !== candleRequestKey;
 
@@ -109,13 +111,28 @@ export function PortfolioPerformancePanel({
   const perfData = perfState.data;
   const perfLoading = perfState.key !== perfRequestKey;
 
-  // Fetch selected stock's intraday OHLCV candles when in 1D mode
+  // Auto-refresh current-day intraday candles every 30s while on 1D live view (pauses when tab hidden)
+  useEffect(() => {
+    if (timeframe !== '1D' || dataModePreference !== 'live') return undefined;
+    const timer = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        setRefreshTick((t) => t + 1);
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [timeframe, dataModePreference]);
+
+  // Fetch selected stock's current-day intraday OHLCV candles when in 1D mode
   useEffect(() => {
     if (timeframe !== '1D') return undefined;
     const controller = new AbortController();
     let cancelled = false;
 
-    fetchIntradayCandles(selectedSymbol, interval, controller.signal).then((res) => {
+    fetchIntradayCandles(selectedSymbol, interval, {
+      mode: dataModePreference,
+      refresh: refreshTick > 0,
+      signal: controller.signal,
+    }).then((res) => {
       if (!cancelled && res) {
         setCandleState({ key: candleRequestKey, data: res });
       }
@@ -125,7 +142,7 @@ export function PortfolioPerformancePanel({
       cancelled = true;
       controller.abort();
     };
-  }, [selectedSymbol, interval, timeframe, candleRequestKey]);
+  }, [selectedSymbol, interval, timeframe, dataModePreference, refreshTick, candleRequestKey]);
 
   // Fetch portfolio performance series (1D intraday curve OR 1W/1M/3M/1Y/ALL daily returns)
   useEffect(() => {
@@ -235,6 +252,9 @@ export function PortfolioPerformancePanel({
           data={candleData}
           interval={interval}
           onIntervalChange={setInterval}
+          dataModePreference={dataModePreference}
+          onToggleSimulation={(nextMode) => setDataModePreference(nextMode)}
+          onRefresh={() => setRefreshTick((t) => t + 1)}
           loading={candleLoading}
         />
       ) : (

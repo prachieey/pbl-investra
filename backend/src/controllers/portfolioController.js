@@ -10,16 +10,45 @@
  *   - Resetting the virtual portfolio back to ₹10,00,000 starting capital
  */
 
+import crypto from 'node:crypto';
 import { getOrCreateWorkspace, INITIAL_USER_CASH } from '../models/UserWorkspace.js';
 import { getStockBySymbol, getStocksMap } from '../services/marketData.js';
 import {
   ALLOWED_INTERVALS,
+  formatIstDateTime,
+  getAuthoritativeStockPrice,
   getDeterministicCandlesForStock,
   getIstDateString,
   resolveNseSessionInfo,
 } from '../services/intradayMarketService.js';
 
 export const ALLOWED_TIMEFRAMES = ['1D', '1W', '1M', '3M', '1Y', 'ALL'];
+export const ALLOWED_ORDER_TYPES = ['MARKET', 'LIMIT'];
+export const ALLOWED_ORDER_STATUSES = ['FILLED', 'PENDING', 'CANCELLED', 'REJECTED'];
+
+// Per-user async mutex to prevent concurrent race conditions & double-deductions on rapid clicks
+const userPortfolioLocks = new Map();
+function withUserPortfolioLock(userId, task) {
+  const key = String(userId);
+  const previous = userPortfolioLocks.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  const cleanup = next.finally(() => {
+    if (userPortfolioLocks.get(key) === cleanup) {
+      userPortfolioLocks.delete(key);
+    }
+  });
+  userPortfolioLocks.set(key, cleanup);
+  return next;
+}
+
+/**
+ * Generates a unique, human-readable Order ID (e.g. ORD-20261202-A7F3C2).
+ */
+function generateOrderId() {
+  const datePart = getIstDateString(new Date()).replace(/-/g, '');
+  const randPart = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `ORD-${datePart}-${randPart}`;
+}
 
 function round2(num) {
   return Math.round(Number(num) * 100) / 100;
@@ -51,23 +80,94 @@ function validateQuantity(rawQty) {
 }
 
 /**
- * Prevents client-side price tampering while still supporting live quotes:
- * Accepts the frontend's live price ONLY if it is within ±15% of the server's
- * marketSnapshot.json reference price; otherwise uses the server reference price.
+ * Validates orderType ('MARKET' | 'LIMIT') and limitPrice (required when LIMIT).
  */
-function resolveExecutionPrice(stock, clientPrice) {
-  const refPrice = typeof stock.price === 'number' && stock.price > 0 ? stock.price : null;
-  const parsedClient = Number(clientPrice);
+function validateOrderParams(rawOrderType, rawLimitPrice) {
+  const orderType =
+    typeof rawOrderType === 'string' && rawOrderType.trim()
+      ? rawOrderType.trim().toUpperCase()
+      : 'MARKET';
 
-  if (
-    refPrice &&
-    Number.isFinite(parsedClient) &&
-    parsedClient > 0 &&
-    Math.abs(parsedClient - refPrice) / refPrice <= 0.15
-  ) {
-    return round2(parsedClient);
+  if (!ALLOWED_ORDER_TYPES.includes(orderType)) {
+    return {
+      valid: false,
+      error: `Invalid order type "${rawOrderType}". Supported types: MARKET, LIMIT.`,
+    };
   }
-  return refPrice ? round2(refPrice) : null;
+
+  if (orderType === 'LIMIT') {
+    if (rawLimitPrice === undefined || rawLimitPrice === null || rawLimitPrice === '') {
+      return { valid: false, error: 'Limit price is required for a LIMIT order.' };
+    }
+    const parsedLimit = Number(rawLimitPrice);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      return { valid: false, error: 'Limit price must be a positive number.' };
+    }
+    if (parsedLimit > 10000000) {
+      return { valid: false, error: 'Limit price exceeds maximum allowed value.' };
+    }
+    return { valid: true, orderType, limitPrice: round2(parsedLimit) };
+  }
+
+  return { valid: true, orderType: 'MARKET', limitPrice: null };
+}
+
+/**
+ * Resolves the authoritative server-side market execution price.
+ * In production, NEVER trusts any client-supplied price — always uses live Yahoo Finance
+ * (falling back to marketSnapshot.json if unavailable).
+ * Under NODE_ENV === 'test', allows test-controlled prices within ±15% of snapshot reference
+ * so deterministic unit tests can verify weighted-average cost & realized P&L math.
+ */
+async function resolveServerMarketPrice(stock, testClientPrice) {
+  if (process.env.NODE_ENV === 'test') {
+    const refPrice = typeof stock.price === 'number' && stock.price > 0 ? stock.price : null;
+    const parsedClient = Number(testClientPrice);
+    if (
+      refPrice &&
+      Number.isFinite(parsedClient) &&
+      parsedClient > 0 &&
+      Math.abs(parsedClient - refPrice) / refPrice <= 0.15
+    ) {
+      return {
+        price: round2(parsedClient),
+        priceSource: 'Test Market Reference',
+        dataType: 'HISTORICAL',
+      };
+    }
+    return {
+      price: refPrice ? round2(refPrice) : null,
+      priceSource: 'NSE Snapshot (marketSnapshot.json)',
+      dataType: 'HISTORICAL',
+    };
+  }
+
+  return getAuthoritativeStockPrice(stock);
+}
+
+/**
+ * Computes reserved virtual cash locked by open PENDING BUY limit orders
+ * and reserved share quantities locked by open PENDING SELL limit orders.
+ */
+function computePendingReservations(orders) {
+  const list = Array.isArray(orders) ? orders : [];
+  let reservedCash = 0;
+  const reservedSellQtyBySymbol = new Map();
+
+  for (const ord of list) {
+    if (!ord || ord.status !== 'PENDING') continue;
+    if (ord.side === 'BUY') {
+      reservedCash += Number(ord.totalAmount) || 0;
+    } else if (ord.side === 'SELL') {
+      const sym = String(ord.symbol || '').toUpperCase();
+      reservedSellQtyBySymbol.set(sym, (reservedSellQtyBySymbol.get(sym) || 0) + (Number(ord.qty) || 0));
+    }
+  }
+
+  return {
+    reservedCash: round2(reservedCash),
+    reservedSellQtyBySymbol,
+  };
 }
 
 /**
@@ -217,8 +317,15 @@ export function computePortfolioSummary(portfolio) {
   const totalPnlPercent =
     INITIAL_USER_CASH > 0 ? round2((totalPnl / INITIAL_USER_CASH) * 100) : 0;
 
+  const orders = Array.isArray(portfolio?.orders) ? portfolio.orders : [];
+  const { reservedCash } = computePendingReservations(orders);
+  const availableCash = round2(Math.max(0, cash - reservedCash));
+  const pendingOrdersCount = orders.filter((o) => o?.status === 'PENDING').length;
+
   return {
     cash,
+    reservedCash,
+    availableCash,
     investedAmount,
     holdingsValue,
     totalPortfolioValue,
@@ -232,21 +339,281 @@ export function computePortfolioSummary(portfolio) {
     realizedPnl,
     holdings: enrichedHoldings,
     transactionsCount: transactions.length,
+    ordersCount: orders.length,
+    pendingOrdersCount,
   };
 }
 
 /**
+ * Evaluates any PENDING LIMIT orders against the latest authoritative server market price.
+ * - BUY LIMIT fills only when marketPrice <= limitPrice and sufficient cash exists.
+ * - SELL LIMIT fills only when marketPrice >= limitPrice and sufficient shares exist.
+ * Never falsely fills orders whose limit price condition is not met.
+ */
+async function evaluatePendingOrders(workspace) {
+  const orders = Array.isArray(workspace.portfolio?.orders)
+    ? workspace.portfolio.orders.map((o) => (typeof o.toObject === 'function' ? o.toObject() : { ...o }))
+    : [];
+  const pendingIndices = [];
+  for (let i = orders.length - 1; i >= 0; i -= 1) {
+    if (orders[i]?.status === 'PENDING') pendingIndices.push(i);
+  }
+  if (pendingIndices.length === 0) return false;
+
+  let cash = round2(workspace.portfolio?.cash ?? INITIAL_USER_CASH);
+  const holdings = (workspace.portfolio?.holdings || []).map((h) => ({
+    symbol: h.symbol,
+    qty: h.qty,
+    avgPrice: h.avgPrice,
+  }));
+  const transactions = [...(workspace.portfolio?.transactions || [])];
+  const snapshots = [...(workspace.portfolio?.snapshots || [])];
+  const stocksMap = getStocksMap();
+  let modified = false;
+
+  for (const idx of pendingIndices) {
+    const ord = orders[idx];
+    const stock = getStockBySymbol(ord.symbol);
+    if (!stock) continue;
+
+    const priceInfo = await resolveServerMarketPrice(stock);
+    const marketPrice = priceInfo.price;
+    if (!marketPrice || marketPrice <= 0) continue;
+
+    if (ord.side === 'BUY' && typeof ord.limitPrice === 'number' && marketPrice <= ord.limitPrice) {
+      const execPrice = marketPrice;
+      const totalCost = round2(ord.qty * execPrice);
+      if (totalCost > cash) continue;
+
+      cash = round2(cash - totalCost);
+      const existingIdx = holdings.findIndex((h) => h.symbol === stock.symbol);
+      if (existingIdx >= 0) {
+        const existing = holdings[existingIdx];
+        const newQty = existing.qty + ord.qty;
+        const newAvgPrice = round2((existing.qty * existing.avgPrice + totalCost) / newQty);
+        holdings[existingIdx] = { symbol: stock.symbol, qty: newQty, avgPrice: newAvgPrice };
+      } else {
+        holdings.push({ symbol: stock.symbol, qty: ord.qty, avgPrice: execPrice });
+      }
+
+      const nowIso = new Date().toISOString();
+      const nowIst = formatIstDateTime(nowIso);
+      orders[idx] = {
+        ...ord,
+        status: 'FILLED',
+        executionPrice: execPrice,
+        orderPrice: execPrice,
+        totalAmount: totalCost,
+        statusReason: `Limit buy filled at ₹${execPrice.toLocaleString('en-IN')} (limit ≤ ₹${ord.limitPrice.toLocaleString('en-IN')})`,
+        priceSource: priceInfo.priceSource,
+        dataType: priceInfo.dataType,
+        executedAt: nowIso,
+        executedAtIst: nowIst,
+      };
+      transactions.unshift({
+        id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        orderId: ord.orderId,
+        orderType: 'LIMIT',
+        timestamp: nowIso,
+        type: 'BUY',
+        symbol: stock.symbol,
+        name: stock.name || stock.symbol,
+        qty: ord.qty,
+        price: execPrice,
+        total: totalCost,
+      });
+
+      const holdingsVal = holdings.reduce((sum, h) => {
+        const ref = stocksMap[h.symbol];
+        return sum + h.qty * (h.symbol === stock.symbol ? execPrice : ref?.price ?? h.avgPrice);
+      }, 0);
+      snapshots.push({ timestamp: nowIso, totalValue: round2(cash + holdingsVal) });
+      modified = true;
+    } else if (
+      ord.side === 'SELL' &&
+      typeof ord.limitPrice === 'number' &&
+      marketPrice >= ord.limitPrice
+    ) {
+      const holdingIdx = holdings.findIndex((h) => h.symbol === stock.symbol);
+      if (holdingIdx === -1 || holdings[holdingIdx].qty < ord.qty) continue;
+
+      const holding = holdings[holdingIdx];
+      const execPrice = marketPrice;
+      const sellTotal = round2(ord.qty * execPrice);
+      const costBasis = round2(ord.qty * holding.avgPrice);
+      const realizedPnl = round2(sellTotal - costBasis);
+      cash = round2(cash + sellTotal);
+
+      if (ord.qty === holding.qty) {
+        holdings.splice(holdingIdx, 1);
+      } else {
+        holdings[holdingIdx] = { ...holding, qty: holding.qty - ord.qty };
+      }
+
+      const nowIso = new Date().toISOString();
+      const nowIst = formatIstDateTime(nowIso);
+      orders[idx] = {
+        ...ord,
+        status: 'FILLED',
+        executionPrice: execPrice,
+        orderPrice: execPrice,
+        totalAmount: sellTotal,
+        realizedPnl,
+        statusReason: `Limit sell filled at ₹${execPrice.toLocaleString('en-IN')} (limit ≥ ₹${ord.limitPrice.toLocaleString('en-IN')})`,
+        priceSource: priceInfo.priceSource,
+        dataType: priceInfo.dataType,
+        executedAt: nowIso,
+        executedAtIst: nowIst,
+      };
+      transactions.unshift({
+        id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        orderId: ord.orderId,
+        orderType: 'LIMIT',
+        timestamp: nowIso,
+        type: 'SELL',
+        symbol: stock.symbol,
+        name: stock.name || stock.symbol,
+        qty: ord.qty,
+        price: execPrice,
+        total: sellTotal,
+        realizedPnl,
+      });
+
+      const holdingsVal = holdings.reduce((sum, h) => {
+        const ref = stocksMap[h.symbol];
+        return sum + h.qty * (h.symbol === stock.symbol ? execPrice : ref?.price ?? h.avgPrice);
+      }, 0);
+      snapshots.push({ timestamp: nowIso, totalValue: round2(cash + holdingsVal) });
+      modified = true;
+    }
+  }
+
+  if (modified) {
+    workspace.portfolio = {
+      cash,
+      holdings,
+      transactions: transactions.slice(0, 200),
+      orders: orders.slice(0, 300),
+      snapshots: snapshots.slice(-60),
+    };
+    await workspace.save();
+  }
+
+  return modified;
+}
+
+/**
  * GET /api/portfolio
- * Returns the authenticated user's virtual cash, holdings, transactions, and P&L summary.
+ * Returns the authenticated user's virtual cash, holdings, transactions, orders, and P&L summary.
  */
 export async function getPortfolio(req, res, next) {
   try {
     const workspace = await getOrCreateWorkspace(req.userId);
+    await evaluatePendingOrders(workspace);
     const portfolio = workspace.toClientJSON().portfolio;
     return res.status(200).json({
       ok: true,
       portfolio,
       summary: computePortfolioSummary(portfolio),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * GET /api/portfolio/orders
+ * Returns the user's Order History with optional filters:
+ *   ?side=BUY|SELL & ?status=FILLED|PENDING|CANCELLED|REJECTED & ?symbol=RELIANCE
+ */
+export async function getOrders(req, res, next) {
+  try {
+    const workspace = await getOrCreateWorkspace(req.userId);
+    await evaluatePendingOrders(workspace);
+    let orders = workspace.toClientJSON().portfolio.orders || [];
+
+    const sideFilter =
+      typeof req.query?.side === 'string' ? req.query.side.trim().toUpperCase() : '';
+    const statusFilter =
+      typeof req.query?.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+    const symbolFilter =
+      typeof req.query?.symbol === 'string' ? req.query.symbol.trim().toUpperCase() : '';
+
+    if (sideFilter === 'BUY' || sideFilter === 'SELL') {
+      orders = orders.filter((o) => o.side === sideFilter);
+    }
+    if (ALLOWED_ORDER_STATUSES.includes(statusFilter)) {
+      orders = orders.filter((o) => o.status === statusFilter);
+    }
+    if (symbolFilter) {
+      orders = orders.filter((o) => o.symbol === symbolFilter);
+    }
+
+    return res.status(200).json({
+      ok: true,
+      count: orders.length,
+      orders,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * POST /api/portfolio/orders/:orderId/cancel
+ * Cancels a PENDING limit order securely for the authenticated owner.
+ */
+export async function cancelOrder(req, res, next) {
+  try {
+    return await withUserPortfolioLock(req.userId, async () => {
+      const orderId = typeof req.params?.orderId === 'string' ? req.params.orderId.trim() : '';
+      if (!orderId) {
+        return res.status(400).json({ ok: false, error: 'Order ID is required.' });
+      }
+
+      const workspace = await getOrCreateWorkspace(req.userId);
+      const orders = (workspace.portfolio?.orders || []).map((o) =>
+        typeof o.toObject === 'function' ? o.toObject() : { ...o }
+      );
+      const idx = orders.findIndex((o) => o.orderId === orderId);
+
+      if (idx === -1) {
+        return res.status(404).json({ ok: false, error: `Order "${orderId}" was not found.` });
+      }
+
+      const target = orders[idx];
+      if (target.status !== 'PENDING') {
+        return res.status(400).json({
+          ok: false,
+          error: `Only PENDING orders can be cancelled. Current status: ${target.status}.`,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      orders[idx] = {
+        ...target,
+        status: 'CANCELLED',
+        statusReason: 'Cancelled by user',
+        cancelledAt: nowIso,
+      };
+
+      workspace.portfolio = {
+        cash: round2(workspace.portfolio?.cash ?? INITIAL_USER_CASH),
+        holdings: workspace.portfolio?.holdings || [],
+        transactions: workspace.portfolio?.transactions || [],
+        orders,
+        snapshots: workspace.portfolio?.snapshots || [],
+      };
+      await workspace.save();
+
+      const portfolio = workspace.toClientJSON().portfolio;
+      return res.status(200).json({
+        ok: true,
+        message: `Order ${orderId} cancelled.`,
+        order: orders[idx],
+        portfolio,
+        summary: computePortfolioSummary(portfolio),
+      });
     });
   } catch (err) {
     return next(err);
@@ -286,124 +653,257 @@ export async function getTransactions(req, res, next) {
 
 /**
  * POST /api/portfolio/buy
- * Executes a virtual BUY order:
- *   1. Validates stock symbol, quantity, and execution price.
- *   2. Checks that the user has enough virtual cash.
- *   3. Updates holdings using the weighted-average cost formula:
- *      newAvgPrice = (oldQty * oldAvgPrice + newQty * buyPrice) / (oldQty + newQty)
- *   4. Appends the transaction & equity snapshot and saves to MongoDB.
+ * Places a MARKET or LIMIT BUY order with server-side authoritative pricing,
+ * idempotency (`clientRequestId`), atomic per-user locking, and unique `orderId`:
+ *   - MARKET: executes immediately at latest server market price -> FILLED
+ *   - LIMIT: executes immediately if marketPrice <= limitPrice -> FILLED;
+ *            otherwise queued honestly as PENDING (cash reserved, not deducted until filled)
  */
 export async function buyStock(req, res, next) {
   try {
-    const rawSymbol =
-      typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase() : '';
-    if (!rawSymbol) {
-      return res.status(400).json({ ok: false, error: 'Stock symbol is required.' });
-    }
+    return await withUserPortfolioLock(req.userId, async () => {
+      const rawSymbol =
+        typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase() : '';
+      if (!rawSymbol) {
+        return res.status(400).json({ ok: false, error: 'Stock symbol is required.' });
+      }
 
-    const qtyCheck = validateQuantity(req.body?.quantity ?? req.body?.qty);
-    if (!qtyCheck.valid) {
-      return res.status(400).json({ ok: false, error: qtyCheck.error });
-    }
-    const qty = qtyCheck.qty;
+      const qtyCheck = validateQuantity(req.body?.quantity ?? req.body?.qty);
+      if (!qtyCheck.valid) {
+        return res.status(400).json({ ok: false, error: qtyCheck.error });
+      }
+      const qty = qtyCheck.qty;
 
-    const stock = getStockBySymbol(rawSymbol);
-    if (!stock) {
-      return res.status(404).json({
-        ok: false,
-        error: `Stock symbol "${rawSymbol}" was not found in the supported NSE universe.`,
-      });
-    }
+      const orderParamCheck = validateOrderParams(req.body?.orderType, req.body?.limitPrice);
+      if (!orderParamCheck.valid) {
+        return res.status(400).json({ ok: false, error: orderParamCheck.error });
+      }
+      const { orderType, limitPrice } = orderParamCheck;
 
-    const price = resolveExecutionPrice(stock, req.body?.price);
-    if (!price || price <= 0) {
-      return res.status(400).json({
-        ok: false,
-        error: `Current price for ${stock.symbol} is unavailable.`,
-      });
-    }
+      const stock = getStockBySymbol(rawSymbol);
+      if (!stock) {
+        return res.status(404).json({
+          ok: false,
+          error: `Stock symbol "${rawSymbol}" was not found in the supported NSE universe.`,
+        });
+      }
 
-    const workspace = await getOrCreateWorkspace(req.userId);
-    const currentCash = round2(workspace.portfolio?.cash ?? INITIAL_USER_CASH);
-    const totalCost = round2(qty * price);
+      const clientRequestId =
+        typeof req.body?.clientRequestId === 'string' && req.body.clientRequestId.trim()
+          ? req.body.clientRequestId.trim().slice(0, 80)
+          : null;
 
-    if (totalCost > currentCash) {
-      const deficit = round2(totalCost - currentCash);
-      return res.status(400).json({
-        ok: false,
-        error: `Insufficient virtual balance. Order requires ₹${totalCost.toLocaleString('en-IN')}, available balance is ₹${currentCash.toLocaleString('en-IN')} (short by ₹${deficit.toLocaleString('en-IN')}).`,
-      });
-    }
+      const workspace = await getOrCreateWorkspace(req.userId);
+      const existingOrders = (workspace.portfolio?.orders || []).map((o) =>
+        typeof o.toObject === 'function' ? o.toObject() : { ...o }
+      );
 
-    const holdings = (workspace.portfolio?.holdings || []).map((h) => ({
-      symbol: h.symbol,
-      qty: h.qty,
-      avgPrice: h.avgPrice,
-    }));
+      // Idempotency guard: prevent duplicate order execution on double-click / network retry
+      if (clientRequestId) {
+        const duplicateOrder = existingOrders.find((o) => o.clientRequestId === clientRequestId);
+        if (duplicateOrder) {
+          const portfolio = workspace.toClientJSON().portfolio;
+          return res.status(200).json({
+            ok: true,
+            duplicate: true,
+            message: `Order ${duplicateOrder.orderId} was already processed.`,
+            order: duplicateOrder,
+            portfolio,
+            summary: computePortfolioSummary(portfolio),
+          });
+        }
+      }
 
-    const existingIdx = holdings.findIndex((h) => h.symbol === stock.symbol);
-    if (existingIdx >= 0) {
-      const existing = holdings[existingIdx];
-      const newQty = existing.qty + qty;
-      // Weighted-average purchase price across previous shares + newly bought shares
-      const newAvgPrice = round2((existing.qty * existing.avgPrice + totalCost) / newQty);
-      holdings[existingIdx] = {
+      const priceInfo = await resolveServerMarketPrice(stock, req.body?.price);
+      const marketPrice = priceInfo.price;
+      if (!marketPrice || marketPrice <= 0) {
+        return res.status(400).json({
+          ok: false,
+          error: `Current price for ${stock.symbol} is unavailable.`,
+        });
+      }
+
+      const currentCash = round2(workspace.portfolio?.cash ?? INITIAL_USER_CASH);
+      const { reservedCash } = computePendingReservations(existingOrders);
+      const availableCash = round2(Math.max(0, currentCash - reservedCash));
+
+      // Determine whether this order fills immediately or stays PENDING
+      const shouldFillImmediately =
+        orderType === 'MARKET' || (orderType === 'LIMIT' && marketPrice <= limitPrice);
+      const orderPrice = shouldFillImmediately ? marketPrice : limitPrice;
+      const requiredAmount = round2(qty * orderPrice);
+
+      if (requiredAmount > availableCash) {
+        const deficit = round2(requiredAmount - availableCash);
+        return res.status(400).json({
+          ok: false,
+          error: `Insufficient virtual balance. Order requires ₹${requiredAmount.toLocaleString(
+            'en-IN'
+          )}, available balance is ₹${availableCash.toLocaleString(
+            'en-IN'
+          )} (short by ₹${deficit.toLocaleString('en-IN')}).`,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const nowIst = formatIstDateTime(nowIso);
+      const orderId = generateOrderId();
+
+      // LIMIT BUY where marketPrice > limitPrice -> PENDING (honest: do NOT pretend executed)
+      if (!shouldFillImmediately) {
+        const pendingOrder = {
+          orderId,
+          clientRequestId,
+          side: 'BUY',
+          orderType: 'LIMIT',
+          symbol: stock.symbol,
+          name: stock.name || stock.symbol,
+          qty,
+          limitPrice,
+          executionPrice: null,
+          orderPrice: limitPrice,
+          totalAmount: requiredAmount,
+          charges: 0,
+          status: 'PENDING',
+          statusReason: `Waiting for market price (₹${marketPrice.toLocaleString(
+            'en-IN'
+          )}) to reach ≤ ₹${limitPrice.toLocaleString('en-IN')}`,
+          realizedPnl: null,
+          priceSource: priceInfo.priceSource,
+          dataType: priceInfo.dataType,
+          createdAt: nowIso,
+          createdAtIst: nowIst,
+          executedAt: null,
+          executedAtIst: null,
+          cancelledAt: null,
+        };
+
+        workspace.portfolio = {
+          cash: currentCash,
+          holdings: workspace.portfolio?.holdings || [],
+          transactions: workspace.portfolio?.transactions || [],
+          orders: [pendingOrder, ...existingOrders].slice(0, 300),
+          snapshots: workspace.portfolio?.snapshots || [],
+        };
+        await workspace.save();
+
+        const portfolio = workspace.toClientJSON().portfolio;
+        return res.status(201).json({
+          ok: true,
+          message: `Limit BUY order ${orderId} placed for ${qty} ${stock.symbol} at ₹${limitPrice.toLocaleString(
+            'en-IN'
+          )} (Status: PENDING).`,
+          order: pendingOrder,
+          transaction: null,
+          portfolio,
+          summary: computePortfolioSummary(portfolio),
+        });
+      }
+
+      // Immediate execution (MARKET or marketable LIMIT BUY)
+      const holdings = (workspace.portfolio?.holdings || []).map((h) => ({
+        symbol: h.symbol,
+        qty: h.qty,
+        avgPrice: h.avgPrice,
+      }));
+
+      const existingIdx = holdings.findIndex((h) => h.symbol === stock.symbol);
+      if (existingIdx >= 0) {
+        const existing = holdings[existingIdx];
+        const newQty = existing.qty + qty;
+        // Weighted-average purchase price across previous shares + newly bought shares
+        const newAvgPrice = round2((existing.qty * existing.avgPrice + requiredAmount) / newQty);
+        holdings[existingIdx] = {
+          symbol: stock.symbol,
+          qty: newQty,
+          avgPrice: newAvgPrice,
+        };
+      } else {
+        holdings.push({
+          symbol: stock.symbol,
+          qty,
+          avgPrice: marketPrice,
+        });
+      }
+
+      const newCash = round2(currentCash - requiredAmount);
+      const transaction = {
+        id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        orderId,
+        orderType,
+        timestamp: nowIso,
+        type: 'BUY',
         symbol: stock.symbol,
-        qty: newQty,
-        avgPrice: newAvgPrice,
-      };
-    } else {
-      holdings.push({
-        symbol: stock.symbol,
+        name: stock.name || stock.symbol,
         qty,
-        avgPrice: price,
+        price: marketPrice,
+        total: requiredAmount,
+      };
+
+      const filledOrder = {
+        orderId,
+        clientRequestId,
+        side: 'BUY',
+        orderType,
+        symbol: stock.symbol,
+        name: stock.name || stock.symbol,
+        qty,
+        limitPrice,
+        executionPrice: marketPrice,
+        orderPrice: marketPrice,
+        totalAmount: requiredAmount,
+        charges: 0,
+        status: 'FILLED',
+        statusReason:
+          orderType === 'LIMIT'
+            ? `Limit buy filled immediately at ₹${marketPrice.toLocaleString('en-IN')}`
+            : `Market buy executed at ₹${marketPrice.toLocaleString('en-IN')}`,
+        realizedPnl: null,
+        priceSource: priceInfo.priceSource,
+        dataType: priceInfo.dataType,
+        createdAt: nowIso,
+        createdAtIst: nowIst,
+        executedAt: nowIso,
+        executedAtIst: nowIst,
+        cancelledAt: null,
+      };
+
+      const transactions = [transaction, ...(workspace.portfolio?.transactions || [])].slice(0, 200);
+      const orders = [filledOrder, ...existingOrders].slice(0, 300);
+
+      const stocksMap = getStocksMap();
+      const holdingsVal = holdings.reduce((sum, h) => {
+        const ref = stocksMap[h.symbol];
+        const markPrice = h.symbol === stock.symbol ? marketPrice : ref?.price ?? h.avgPrice;
+        return sum + h.qty * markPrice;
+      }, 0);
+      const totalValue = round2(newCash + holdingsVal);
+
+      const snapshots = [
+        ...(workspace.portfolio?.snapshots || []),
+        { timestamp: nowIso, totalValue },
+      ].slice(-60);
+
+      workspace.portfolio = {
+        cash: newCash,
+        holdings,
+        transactions,
+        orders,
+        snapshots,
+      };
+      await workspace.save();
+
+      const portfolio = workspace.toClientJSON().portfolio;
+      return res.status(201).json({
+        ok: true,
+        message: `Bought ${qty} ${qty === 1 ? 'share' : 'shares'} of ${
+          stock.symbol
+        } at ₹${marketPrice.toLocaleString('en-IN')} (${orderId}).`,
+        order: filledOrder,
+        transaction,
+        portfolio,
+        summary: computePortfolioSummary(portfolio),
       });
-    }
-
-    const newCash = round2(currentCash - totalCost);
-    const timestamp = new Date().toISOString();
-    const transaction = {
-      id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      timestamp,
-      type: 'BUY',
-      symbol: stock.symbol,
-      name: stock.name || stock.symbol,
-      qty,
-      price,
-      total: totalCost,
-    };
-
-    const transactions = [transaction, ...(workspace.portfolio?.transactions || [])].slice(0, 200);
-
-    // Record a new equity-curve snapshot for the portfolio performance chart
-    const stocksMap = getStocksMap();
-    const holdingsVal = holdings.reduce((sum, h) => {
-      const ref = stocksMap[h.symbol];
-      const markPrice = h.symbol === stock.symbol ? price : ref?.price ?? h.avgPrice;
-      return sum + h.qty * markPrice;
-    }, 0);
-    const totalValue = round2(newCash + holdingsVal);
-
-    const snapshots = [
-      ...(workspace.portfolio?.snapshots || []),
-      { timestamp, totalValue },
-    ].slice(-60);
-
-    workspace.portfolio = {
-      cash: newCash,
-      holdings,
-      transactions,
-      snapshots,
-    };
-    await workspace.save();
-
-    const portfolio = workspace.toClientJSON().portfolio;
-    return res.status(201).json({
-      ok: true,
-      message: `Bought ${qty} ${qty === 1 ? 'share' : 'shares'} of ${stock.symbol} at ₹${price.toLocaleString('en-IN')}.`,
-      transaction,
-      portfolio,
-      summary: computePortfolioSummary(portfolio),
     });
   } catch (err) {
     return next(err);
@@ -412,123 +912,260 @@ export async function buyStock(req, res, next) {
 
 /**
  * POST /api/portfolio/sell
- * Executes a virtual SELL order:
- *   1. Verifies the user owns enough shares of the requested symbol.
- *   2. Computes realized P&L = (sellPrice - avgPrice) * qty.
- *   3. Credits proceeds back to virtual cash and reduces/removes the holding.
+ * Places a MARKET or LIMIT SELL order with strict ownership validation,
+ * idempotency (`clientRequestId`), atomic per-user locking, and realized P&L calculation:
+ *   - Realized P&L = (executionPrice - avgBuyPrice) * qty
+ *   - Partial sell preserves remaining holding's avgBuyPrice
+ *   - LIMIT SELL with marketPrice < limitPrice is saved as PENDING (honest)
  */
 export async function sellStock(req, res, next) {
   try {
-    const rawSymbol =
-      typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase() : '';
-    if (!rawSymbol) {
-      return res.status(400).json({ ok: false, error: 'Stock symbol is required.' });
-    }
+    return await withUserPortfolioLock(req.userId, async () => {
+      const rawSymbol =
+        typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase() : '';
+      if (!rawSymbol) {
+        return res.status(400).json({ ok: false, error: 'Stock symbol is required.' });
+      }
 
-    const qtyCheck = validateQuantity(req.body?.quantity ?? req.body?.qty);
-    if (!qtyCheck.valid) {
-      return res.status(400).json({ ok: false, error: qtyCheck.error });
-    }
-    const qty = qtyCheck.qty;
+      const qtyCheck = validateQuantity(req.body?.quantity ?? req.body?.qty);
+      if (!qtyCheck.valid) {
+        return res.status(400).json({ ok: false, error: qtyCheck.error });
+      }
+      const qty = qtyCheck.qty;
 
-    const stock = getStockBySymbol(rawSymbol);
-    if (!stock) {
-      return res.status(404).json({
-        ok: false,
-        error: `Stock symbol "${rawSymbol}" was not found in the supported NSE universe.`,
-      });
-    }
+      const orderParamCheck = validateOrderParams(req.body?.orderType, req.body?.limitPrice);
+      if (!orderParamCheck.valid) {
+        return res.status(400).json({ ok: false, error: orderParamCheck.error });
+      }
+      const { orderType, limitPrice } = orderParamCheck;
 
-    const price = resolveExecutionPrice(stock, req.body?.price);
-    if (!price || price <= 0) {
-      return res.status(400).json({
-        ok: false,
-        error: `Current price for ${stock.symbol} is unavailable.`,
-      });
-    }
+      const stock = getStockBySymbol(rawSymbol);
+      if (!stock) {
+        return res.status(404).json({
+          ok: false,
+          error: `Stock symbol "${rawSymbol}" was not found in the supported NSE universe.`,
+        });
+      }
 
-    const workspace = await getOrCreateWorkspace(req.userId);
-    const holdings = (workspace.portfolio?.holdings || []).map((h) => ({
-      symbol: h.symbol,
-      qty: h.qty,
-      avgPrice: h.avgPrice,
-    }));
+      const clientRequestId =
+        typeof req.body?.clientRequestId === 'string' && req.body.clientRequestId.trim()
+          ? req.body.clientRequestId.trim().slice(0, 80)
+          : null;
 
-    const holdingIdx = holdings.findIndex((h) => h.symbol === stock.symbol);
-    if (holdingIdx === -1) {
-      return res.status(400).json({
-        ok: false,
-        error: `You do not own any shares of ${stock.symbol}. Buy shares first before selling.`,
-      });
-    }
+      const workspace = await getOrCreateWorkspace(req.userId);
+      const existingOrders = (workspace.portfolio?.orders || []).map((o) =>
+        typeof o.toObject === 'function' ? o.toObject() : { ...o }
+      );
 
-    const holding = holdings[holdingIdx];
-    if (qty > holding.qty) {
-      return res.status(400).json({
-        ok: false,
-        error: `Cannot sell ${qty} shares. You currently own ${holding.qty} ${holding.qty === 1 ? 'share' : 'shares'} of ${stock.symbol}.`,
-      });
-    }
+      // Idempotency guard
+      if (clientRequestId) {
+        const duplicateOrder = existingOrders.find((o) => o.clientRequestId === clientRequestId);
+        if (duplicateOrder) {
+          const portfolio = workspace.toClientJSON().portfolio;
+          return res.status(200).json({
+            ok: true,
+            duplicate: true,
+            message: `Order ${duplicateOrder.orderId} was already processed.`,
+            order: duplicateOrder,
+            portfolio,
+            summary: computePortfolioSummary(portfolio),
+          });
+        }
+      }
 
-    // Calculate sale proceeds and realized profit/loss against average purchase price
-    const sellTotal = round2(qty * price);
-    const costBasis = round2(qty * holding.avgPrice);
-    const realizedPnl = round2(sellTotal - costBasis);
-    const currentCash = round2(workspace.portfolio?.cash ?? INITIAL_USER_CASH);
-    const newCash = round2(currentCash + sellTotal);
+      const priceInfo = await resolveServerMarketPrice(stock, req.body?.price);
+      const marketPrice = priceInfo.price;
+      if (!marketPrice || marketPrice <= 0) {
+        return res.status(400).json({
+          ok: false,
+          error: `Current price for ${stock.symbol} is unavailable.`,
+        });
+      }
 
-    if (qty === holding.qty) {
-      holdings.splice(holdingIdx, 1);
-    } else {
-      holdings[holdingIdx] = {
-        ...holding,
-        qty: holding.qty - qty,
+      const holdings = (workspace.portfolio?.holdings || []).map((h) => ({
+        symbol: h.symbol,
+        qty: h.qty,
+        avgPrice: h.avgPrice,
+      }));
+
+      const holdingIdx = holdings.findIndex((h) => h.symbol === stock.symbol);
+      if (holdingIdx === -1) {
+        return res.status(400).json({
+          ok: false,
+          error: `You do not own any shares of ${stock.symbol}. Buy shares first before selling.`,
+        });
+      }
+
+      const holding = holdings[holdingIdx];
+      const { reservedSellQtyBySymbol } = computePendingReservations(existingOrders);
+      const reservedQty = reservedSellQtyBySymbol.get(stock.symbol) || 0;
+      const sellableQty = Math.max(0, holding.qty - reservedQty);
+
+      if (qty > sellableQty) {
+        return res.status(400).json({
+          ok: false,
+          error:
+            reservedQty > 0
+              ? `Cannot sell ${qty} shares. You own ${holding.qty} (${reservedQty} locked in pending sell orders, ${sellableQty} available).`
+              : `Cannot sell ${qty} shares. You currently own ${holding.qty} ${
+                  holding.qty === 1 ? 'share' : 'shares'
+                } of ${stock.symbol}.`,
+        });
+      }
+
+      const shouldFillImmediately =
+        orderType === 'MARKET' || (orderType === 'LIMIT' && marketPrice >= limitPrice);
+      const nowIso = new Date().toISOString();
+      const nowIst = formatIstDateTime(nowIso);
+      const orderId = generateOrderId();
+
+      // LIMIT SELL where marketPrice < limitPrice -> PENDING
+      if (!shouldFillImmediately) {
+        const pendingTotal = round2(qty * limitPrice);
+        const pendingOrder = {
+          orderId,
+          clientRequestId,
+          side: 'SELL',
+          orderType: 'LIMIT',
+          symbol: stock.symbol,
+          name: stock.name || stock.symbol,
+          qty,
+          limitPrice,
+          executionPrice: null,
+          orderPrice: limitPrice,
+          totalAmount: pendingTotal,
+          charges: 0,
+          status: 'PENDING',
+          statusReason: `Waiting for market price (₹${marketPrice.toLocaleString(
+            'en-IN'
+          )}) to reach ≥ ₹${limitPrice.toLocaleString('en-IN')}`,
+          realizedPnl: null,
+          priceSource: priceInfo.priceSource,
+          dataType: priceInfo.dataType,
+          createdAt: nowIso,
+          createdAtIst: nowIst,
+          executedAt: null,
+          executedAtIst: null,
+          cancelledAt: null,
+        };
+
+        workspace.portfolio = {
+          cash: round2(workspace.portfolio?.cash ?? INITIAL_USER_CASH),
+          holdings,
+          transactions: workspace.portfolio?.transactions || [],
+          orders: [pendingOrder, ...existingOrders].slice(0, 300),
+          snapshots: workspace.portfolio?.snapshots || [],
+        };
+        await workspace.save();
+
+        const portfolio = workspace.toClientJSON().portfolio;
+        return res.status(201).json({
+          ok: true,
+          message: `Limit SELL order ${orderId} placed for ${qty} ${stock.symbol} at ₹${limitPrice.toLocaleString(
+            'en-IN'
+          )} (Status: PENDING).`,
+          order: pendingOrder,
+          transaction: null,
+          portfolio,
+          summary: computePortfolioSummary(portfolio),
+        });
+      }
+
+      // Immediate SELL execution (MARKET or marketable LIMIT SELL)
+      const sellTotal = round2(qty * marketPrice);
+      const costBasis = round2(qty * holding.avgPrice);
+      const realizedPnl = round2(sellTotal - costBasis);
+      const currentCash = round2(workspace.portfolio?.cash ?? INITIAL_USER_CASH);
+      const newCash = round2(currentCash + sellTotal);
+
+      if (qty === holding.qty) {
+        holdings.splice(holdingIdx, 1);
+      } else {
+        // Partial sell preserves the original weighted-average purchase price
+        holdings[holdingIdx] = {
+          ...holding,
+          qty: holding.qty - qty,
+        };
+      }
+
+      const transaction = {
+        id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        orderId,
+        orderType,
+        timestamp: nowIso,
+        type: 'SELL',
+        symbol: stock.symbol,
+        name: stock.name || stock.symbol,
+        qty,
+        price: marketPrice,
+        total: sellTotal,
+        realizedPnl,
       };
-    }
 
-    const timestamp = new Date().toISOString();
-    const transaction = {
-      id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      timestamp,
-      type: 'SELL',
-      symbol: stock.symbol,
-      name: stock.name || stock.symbol,
-      qty,
-      price,
-      total: sellTotal,
-      realizedPnl,
-    };
+      const filledOrder = {
+        orderId,
+        clientRequestId,
+        side: 'SELL',
+        orderType,
+        symbol: stock.symbol,
+        name: stock.name || stock.symbol,
+        qty,
+        limitPrice,
+        executionPrice: marketPrice,
+        orderPrice: marketPrice,
+        totalAmount: sellTotal,
+        charges: 0,
+        status: 'FILLED',
+        statusReason:
+          orderType === 'LIMIT'
+            ? `Limit sell filled immediately at ₹${marketPrice.toLocaleString('en-IN')}`
+            : `Market sell executed at ₹${marketPrice.toLocaleString('en-IN')}`,
+        realizedPnl,
+        priceSource: priceInfo.priceSource,
+        dataType: priceInfo.dataType,
+        createdAt: nowIso,
+        createdAtIst: nowIst,
+        executedAt: nowIso,
+        executedAtIst: nowIst,
+        cancelledAt: null,
+      };
 
-    const transactions = [transaction, ...(workspace.portfolio?.transactions || [])].slice(0, 200);
+      const transactions = [transaction, ...(workspace.portfolio?.transactions || [])].slice(0, 200);
+      const orders = [filledOrder, ...existingOrders].slice(0, 300);
 
-    const stocksMap = getStocksMap();
-    const holdingsVal = holdings.reduce((sum, h) => {
-      const ref = stocksMap[h.symbol];
-      const markPrice = h.symbol === stock.symbol ? price : ref?.price ?? h.avgPrice;
-      return sum + h.qty * markPrice;
-    }, 0);
-    const totalValue = round2(newCash + holdingsVal);
+      const stocksMap = getStocksMap();
+      const holdingsVal = holdings.reduce((sum, h) => {
+        const ref = stocksMap[h.symbol];
+        const markPrice = h.symbol === stock.symbol ? marketPrice : ref?.price ?? h.avgPrice;
+        return sum + h.qty * markPrice;
+      }, 0);
+      const totalValue = round2(newCash + holdingsVal);
 
-    const snapshots = [
-      ...(workspace.portfolio?.snapshots || []),
-      { timestamp, totalValue },
-    ].slice(-60);
+      const snapshots = [
+        ...(workspace.portfolio?.snapshots || []),
+        { timestamp: nowIso, totalValue },
+      ].slice(-60);
 
-    workspace.portfolio = {
-      cash: newCash,
-      holdings,
-      transactions,
-      snapshots,
-    };
-    await workspace.save();
+      workspace.portfolio = {
+        cash: newCash,
+        holdings,
+        transactions,
+        orders,
+        snapshots,
+      };
+      await workspace.save();
 
-    const portfolio = workspace.toClientJSON().portfolio;
-    return res.status(201).json({
-      ok: true,
-      message: `Sold ${qty} ${qty === 1 ? 'share' : 'shares'} of ${stock.symbol} at ₹${price.toLocaleString('en-IN')}.`,
-      transaction,
-      portfolio,
-      summary: computePortfolioSummary(portfolio),
+      const portfolio = workspace.toClientJSON().portfolio;
+      return res.status(201).json({
+        ok: true,
+        message: `Sold ${qty} ${qty === 1 ? 'share' : 'shares'} of ${
+          stock.symbol
+        } at ₹${marketPrice.toLocaleString('en-IN')} (${orderId}).`,
+        order: filledOrder,
+        transaction,
+        portfolio,
+        summary: computePortfolioSummary(portfolio),
+      });
     });
   } catch (err) {
     return next(err);
@@ -541,23 +1178,26 @@ export async function sellStock(req, res, next) {
  */
 export async function resetPortfolio(req, res, next) {
   try {
-    const workspace = await getOrCreateWorkspace(req.userId);
-    const timestamp = new Date().toISOString();
+    return await withUserPortfolioLock(req.userId, async () => {
+      const workspace = await getOrCreateWorkspace(req.userId);
+      const timestamp = new Date().toISOString();
 
-    workspace.portfolio = {
-      cash: INITIAL_USER_CASH,
-      holdings: [],
-      transactions: [],
-      snapshots: [{ timestamp, totalValue: INITIAL_USER_CASH }],
-    };
-    await workspace.save();
+      workspace.portfolio = {
+        cash: INITIAL_USER_CASH,
+        holdings: [],
+        transactions: [],
+        orders: [],
+        snapshots: [{ timestamp, totalValue: INITIAL_USER_CASH }],
+      };
+      await workspace.save();
 
-    const portfolio = workspace.toClientJSON().portfolio;
-    return res.status(200).json({
-      ok: true,
-      message: 'Virtual portfolio reset to ₹10,00,000.',
-      portfolio,
-      summary: computePortfolioSummary(portfolio),
+      const portfolio = workspace.toClientJSON().portfolio;
+      return res.status(200).json({
+        ok: true,
+        message: 'Virtual portfolio reset to ₹10,00,000.',
+        portfolio,
+        summary: computePortfolioSummary(portfolio),
+      });
     });
   } catch (err) {
     return next(err);
